@@ -32,9 +32,11 @@ export function processOutcome(proc: BashExecution): JobOutcomeLike {
   if (proc.status === 'killed') {
     return { status: 'killed', detail: proc.signal !== null ? `signal: ${proc.signal}` : 'killed before exit' }
   }
+  const exitCode = proc.exitCode ?? 0
   return {
     status: 'completed',
-    detail: proc.exitCode === null ? 'exit status unavailable' : `exit code: ${proc.exitCode}`,
+    detail: `exit code: ${exitCode}`,
+    exitCode,
   }
 }
 
@@ -72,7 +74,7 @@ export function processJob(
     } catch (error) {
       // A kill before the process published is the caller's own cancellation,
       // not a failure; anything else keeps its original error for the
-      // foreground projection that rethrows it (DSH 0.2.2-rc.3).
+      // foreground projection that rethrows it (DSH 0.3).
       const killed = controller.signal.aborted && process === undefined
       if (!killed) failure = { error }
       return {

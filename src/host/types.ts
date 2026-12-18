@@ -4,7 +4,7 @@
  * Third-party plugins cannot import `@deepseek-ai/*` host packages: the profile
  * installs only the plugin's own dependencies, and the host runtime lives
  * inside the DSH installation. Every shape below is therefore a *narrowed
- * projection* of the 0.2.2-rc.3 runtime contract, not an import. When DSH changes a
+ * projection* of the 0.3.0-rc.4 runtime contract, not an import. When DSH changes a
  * shape, `scripts/compatcheck.mjs` should fail and this file is the one place
  * to update.
  *
@@ -48,9 +48,17 @@ export interface ToolRuntimeLike {
   restrict(filter: { allow?: readonly string[]; deny?: readonly string[] }): () => void
 }
 
+/** Guidance registered by `ctx.tools.register` and shown while the tool is resolvable. */
+export interface ToolGuidanceLike {
+  readonly section?: string
+  readonly order: string
+  readonly text: string
+  readonly retirement?: string
+}
+
 /** The system-prompt service (`ctx.systemPrompt`). */
 export interface SystemPromptLike {
-  section(entry: { name: string; order: number; text: string }): () => void
+  section(entry: { name: string; order: number; text: string; retirement?: string }): () => void
   getSectionOrder(name: string): number
 }
 
@@ -126,6 +134,8 @@ export interface JobOutputSourceLike {
 export interface JobOutcomeLike {
   status: 'completed' | 'killed' | 'failed'
   detail?: string
+  /** Process exit code; a non-zero completed job is still a successful job record. */
+  exitCode?: number
   result?: string
 }
 
@@ -162,6 +172,7 @@ export interface JobViewLike {
   readonly status: 'running' | 'stopping' | 'completed' | 'killed' | 'failed'
   readonly progress?: string
   readonly detail?: string
+  readonly exitCode?: number
   readonly startedAt: number
   readonly finishedAt?: number
   readonly output: { readonly total: number; readonly earliest: number; readonly spillPaths?: readonly string[] }
@@ -206,6 +217,20 @@ export interface SandboxPolicyServiceLike {
 /** The mounted shell executor's capability facts (`ctx.shell`). */
 export interface ShellServiceLike {
   readonly sandboxMode?: 'read-only' | 'workspace-write' | 'danger-full-access'
+  /**
+   * Official executor budget resolver. The plugin uses only its resolved
+   * timeout/output limits; it still spawns bash itself because the mounted
+   * executor is PowerShell/Windows-ACL based.
+   */
+  resolve?(request: {
+    command: string
+    workdir?: string
+    timeoutMs?: number
+    onExpiry?: 'kill' | 'none'
+  }): {
+    readonly timeoutMs?: number
+    readonly stdoutMaxBytes?: number
+  }
 }
 
 /** The managed `DSH_*` environment snapshot (`ctx.shellEnv`). */
@@ -283,6 +308,13 @@ export interface ToolExecutionLike {
   readonly callId: string
   readonly rootCallId?: string
   readonly signal: AbortSignal
+  /** Set by the dispatcher for a call on a non-local execution host. */
+  readonly host?: unknown
+}
+
+/** The agent-preset registry (`ctx.agentPresets`), when composed in the agent scope. */
+export interface AgentPresetsLike {
+  composedPreset(ctx: unknown): string | undefined
 }
 
 /** A call card the external UI bridges render. */
@@ -331,12 +363,13 @@ export interface ToolDefinitionLike {
   name: string
   description: string
   parameters: unknown
+  guidance?: ToolGuidanceLike
   output: {
     schema: unknown
     render(args: unknown, value: unknown): readonly ContentBlockLike[]
     presentationMeta?(args: unknown, value: unknown): unknown
   }
   execute(args: Record<string, unknown>, exec: ToolExecutionLike): Promise<unknown>
-  presentCall?(args: unknown): ToolCallViewLike
+  presentCall?(args: unknown): ToolCallViewLike | undefined
   presentResult?(args: unknown, result: ToolResultLike): ToolResultViewLike | undefined
 }

@@ -201,20 +201,18 @@ test('a spawn error keeps the provider error as cause', () => {
   )
 })
 
-test('strict mode keeps the official error for a narrowing or unadvertised escalation', async () => {
-  const narrowing = createBashTool(runtime({
+test('a weaker escalation is a no-op even in strict mode; unadvertised fields are ToolArgsError', async () => {
+  const weaker = createBashTool(runtime({
     compat: 'strict',
     sandboxPolicy: { resolve: () => ({ mode: 'danger-full-access', workspaceRoot: process.cwd() }) },
   }))
-  await assert.rejects(
-    narrowing.execute({
-      command: 'echo x',
-      description: 'x',
-      sandbox_permissions: 'workspace-write',
-      justification: 'narrower',
-    }, execution()),
-    error => error.name === 'SandboxEscalationError' && error.code === 'SANDBOX_ESCALATION_INVALID_ARGUMENT',
-  )
+  const value = await weaker.execute({
+    command: 'echo x',
+    description: 'x',
+    sandbox_permissions: 'workspace-write',
+    justification: 'narrower',
+  }, execution())
+  assert.equal(value.kind, 'foreground')
 
   const unadvertised = createBashTool(runtime({
     compat: 'strict',
@@ -228,6 +226,8 @@ test('strict mode keeps the official error for a narrowing or unadvertised escal
       sandbox_permissions: 'workspace-write',
       justification: 'why',
     }, execution()),
-    error => error.name === 'SandboxEscalationError' && error.code === 'SANDBOX_ESCALATION_UNAVAILABLE',
+    error => error.name === 'ToolArgsError'
+      && error.code === 'INVALID_ARGS'
+      && error.message.includes('sandbox_permissions and justification are not available in this composition'),
   )
 })

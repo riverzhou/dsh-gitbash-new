@@ -16,6 +16,7 @@ import { readSettings } from './settings.ts'
 import { createBashTool, type BashToolRuntime } from './bash-tool.ts'
 import { diag } from './diag.ts'
 import type {
+  AgentPresetsLike,
   AgentContextLike,
   AgentLike,
   ApprovalServiceLike,
@@ -26,6 +27,7 @@ import type {
   ShellServiceLike,
   SubprocessServiceLike,
   SystemPromptLike,
+  ToolDefinitionLike,
   ToolRuntimeLike,
   WorkingDirectoryServiceLike,
 } from './types.ts'
@@ -33,12 +35,11 @@ import type {
 /** The preset's Windows terminal tool name. */
 export const PWSH_TOOL_NAME = 'pwsh'
 
-/** Official prompt-section names/orders (0.2.2-rc.3). */
-export const ORDER_TOOL_BASH = 1000
+/** Official prompt-section names/orders (DSH 0.3.0). */
 export const ORDER_TOOL_PWSH = 1010
 
-/** The official bash prompt sentence. */
-export const TOOL_BASH_TEXT = 'Check the [exit code: N] marker on every bash result; investigate failures before moving on.'
+/** The official pwsh-tool retirement notice used by the scoped prompt shadow. */
+export const PWSH_RETIREMENT = 'The pwsh tool is no longer available. Its guidance no longer applies.'
 
 /** One replacement attempt. */
 export interface ReplaceAttempt {
@@ -80,7 +81,7 @@ export function probeCapability(agentCtx: AgentContextLike): Capability {
   }
 }
 
-/** Read a prompt order, falling back to the 0.2.2 constant. */
+/** Read a prompt order, falling back to the current constant. */
 function sectionOrder(prompt: SystemPromptLike, name: string, fallback: number): number {
   try {
     const value = prompt.getSectionOrder(name)
@@ -131,24 +132,128 @@ function buildToolRuntime(
   }
 }
 
-/** Register everything for one agent, rolling back on a partial failure. */
+/** Resolve the current cross-profile PATH exclusions from the discovery cache. */
+function foreignRootsOf(cache: DiscoveryCache, profile: BashProfile): string[] {
+  const roots = [...new Set(cache.get().candidates.map(candidate => candidate.root))]
+  return roots.filter(root => normalizePathKey(root) !== normalizePathKey(profile.root))
+}
+
+/** Result of ensuring the plugin-scope `bash` tool is registered. */
+export interface GlobalBashEnsureResult {
+  readonly installed: boolean
+  readonly reason?: string
+}
+
+/** A plugin-scope tool registration shared by every agent and inherited restrictions. */
+export interface GlobalBashRegistration {
+  /** Register the single `bash` tool if needed; later agents may retry after settings become valid. */
+  ensure(): GlobalBashEnsureResult
+  /** Withdraw the global tool (and its tool-owned guidance) on plugin unload. */
+  dispose(): void
+}
+
+/**
+ * Register `bash` once on the plugin (global) scope instead of registering it
+ * into each agent's own layer. This is essential in DSH 0.3: `tools.restrict`
+ * filters inherited registrations only, so an agent-local `bash` would bypass
+ * a preset, parent, or subagent tool filter that denies/allows shell tools.
+ *
+ * The registered definition is a thin dispatcher: before every execution it
+ * re-resolves the live volatile settings/profile and builds the concrete tool
+ * for that call, while the public schema and plugin-owned guidance stay one
+ * stable registration. `ctx.tools.register` keeps that guidance visible only
+ * while the viewing scope can resolve `bash`.
+ */
+export function registerGlobalBash(options: {
+  readonly host: HostContextLike
+  readonly settings: () => TerminalToolSettings
+  readonly cache: DiscoveryCache
+}): GlobalBashRegistration {
+  const { host, settings, cache } = options
+  let release: (() => void) | undefined
+  let disposed = false
+
+  const ensure = (): GlobalBashEnsureResult => {
+    if (disposed) return { installed: false, reason: 'the plugin is unloading' }
+    if (process.platform !== 'win32') return { installed: false, reason: 'platform is not win32' }
+    if (release !== undefined) return { installed: true }
+    const tools = readService<ToolRuntimeLike>(host, 'tools')
+    if (tools === undefined || typeof tools.register !== 'function') {
+      return { installed: false, reason: 'ctx.tools.register is not available' }
+    }
+    const current = settings()
+    const resolved = resolveEffectiveProfile(current, cache, false)
+    if (resolved.profile === undefined) {
+      return { installed: false, reason: resolved.problem ?? 'no usable bash profile' }
+    }
+    const built = buildToolRuntime(host, resolved.profile, current, foreignRootsOf(cache, resolved.profile))
+    if ('reason' in built) return { installed: false, reason: built.reason }
+    const base = createBashTool(built.runtime)
+    const tool: ToolDefinitionLike = {
+      ...base,
+      async execute(rawArgs: Record<string, unknown>, exec) {
+        // Volatile settings are read for each call. This keeps a single global
+        // tool definition without freezing the shell profile chosen at the
+        // first agent's creation.
+        const latest = settings()
+        const next = resolveEffectiveProfile(latest, cache, false)
+        if (next.profile === undefined) throw new Error(next.problem ?? 'no usable bash profile')
+        const active = buildToolRuntime(host, next.profile, latest, foreignRootsOf(cache, next.profile))
+        if ('reason' in active) throw new Error(active.reason)
+        return createBashTool(active.runtime).execute(rawArgs, exec)
+      },
+    }
+    try {
+      const dispose = tools.register(tool)
+      if (typeof dispose !== 'function') return { installed: false, reason: 'ctx.tools.register returned no disposer' }
+      release = once(dispose)
+    } catch (error) {
+      return { installed: false, reason: `ctx.tools.register failed: ${messageOf(error)}` }
+    }
+    diag(`replace: registered global bash tool profile=${resolved.profile.id} compat=${current.compat}`)
+    return { installed: true }
+  }
+
+  const dispose = (): void => {
+    if (disposed) return
+    disposed = true
+    const current = release
+    release = undefined
+    current?.()
+  }
+  return { ensure, dispose }
+}
+
+/**
+ * Apply the per-agent half of the replacement: hide the inherited `pwsh`, and
+ * shadow its prompt section, rolling back on a partial failure. The `bash`
+ * tool itself is registered once on the plugin scope by
+ * {@link registerGlobalBash}, so preset and subagent `tools.restrict` filters
+ * still apply to it.
+ */
 export function replaceTerminalTool(
   host: HostContextLike,
   agent: AgentLike,
-  settings: TerminalToolSettings,
+  _settings: TerminalToolSettings,
   profile: BashProfile,
-  foreignRoots: readonly string[] = [],
+  _foreignRoots: readonly string[] = [],
 ): ReplaceAttempt {
   if (process.platform !== 'win32') return { applied: false, reason: 'platform is not win32' }
   if (!profile.valid) return { applied: false, reason: profile.problem ?? 'bash profile is invalid' }
   const agentCtx = agent.ctx
   if (agentCtx === undefined || agentCtx === null) return { applied: false, reason: 'agent has no scoped context' }
+  const presets = readService<AgentPresetsLike>(agentCtx, 'agentPresets')
+  try {
+    if (presets !== undefined && typeof presets.composedPreset === 'function'
+      && presets.composedPreset(agentCtx) === 'chat') {
+      return { applied: false, reason: 'the chat preset deliberately excludes terminal tools' }
+    }
+  } catch {
+    // Preset discovery is optional; continue with the capability checks below.
+  }
   const capability = probeCapability(agentCtx)
   if (capability.tools === undefined) return { applied: false, reason: 'ctx.tools.register/restrict is not available' }
   if (capability.systemPrompt === undefined) return { applied: false, reason: 'ctx.systemPrompt.section is not available' }
-  const built = buildToolRuntime(host, profile, settings, foreignRoots)
-  if ('reason' in built) return { applied: false, reason: built.reason }
-  const runtime = built.runtime
 
   let releaseRestriction: (() => void) | undefined
   try {
@@ -159,19 +264,12 @@ export function replaceTerminalTool(
 
   const releases: (() => void)[] = [once(releaseRestriction)]
   try {
-    const tool = createBashTool(runtime)
-    releases.push(once(capability.tools.register(tool)))
     const orderPwsh = sectionOrder(capability.systemPrompt, 'TOOL_PWSH', ORDER_TOOL_PWSH)
-    const orderBash = sectionOrder(capability.systemPrompt, 'TOOL_BASH', ORDER_TOOL_BASH)
-    releases.push(once(capability.systemPrompt.section({ name: 'tool:pwsh', order: orderPwsh, text: '' })))
-    releases.push(once(capability.systemPrompt.section({ name: 'tool:bash', order: orderBash, text: TOOL_BASH_TEXT })))
-    const windowsText = settings.compat === 'auto'
-      ? 'bash on Windows runs outside the DSH file sandbox when the session mode is workspace-write, because the MSYS2 runtime cannot start under the Windows restricted token. Do not write outside the workspace; treat outside paths as read-only unless the user explicitly asks otherwise.'
-      : 'Bash is available only under danger-full-access in this deployment; under read-only/workspace-write the bash tool refuses instead of widening permissions.'
     releases.push(once(capability.systemPrompt.section({
-      name: 'tool:bash:windows',
-      order: orderBash + 1,
-      text: windowsText,
+      name: 'tool:pwsh',
+      order: orderPwsh,
+      text: '',
+      retirement: PWSH_RETIREMENT,
     })))
     for (const release of releases) {
       // The agent scope owns the normal lifetime; the plugin effect also
@@ -188,7 +286,7 @@ export function replaceTerminalTool(
         // The registration is live; agent-scope cleanup still frees it.
       }
     }
-    diag(`replace: applied agent=${agent.id} profile=${profile.id} compat=${settings.compat}`)
+    diag(`replace: applied agent=${agent.id} profile=${profile.id} (global bash, pwsh hidden)`)
     return { applied: true }
   } catch (error) {
     for (const release of [...releases].reverse()) {
@@ -211,6 +309,8 @@ export interface ReplaceListenerOptions {
   readonly cache: DiscoveryCache
   readonly onAttempt: (attempt: ReplaceAttempt, agent: AgentLike) => void
   readonly seen?: WeakSet<object>
+  /** Ensure the single plugin-scope bash tool exists before hiding pwsh for this agent. */
+  readonly ensureBash?: () => GlobalBashEnsureResult
 }
 
 /** Extract the agent from an `agent/created` payload. */
@@ -243,8 +343,24 @@ export function registerReplacement(options: ReplaceListenerOptions): () => void
         return
       }
       const profile = resolved.profile
-      const roots = [...new Set(options.cache.get().candidates.map(candidate => candidate.root))]
-      const foreignRoots = roots.filter(root => normalizePathKey(root) !== normalizePathKey(profile.root))
+      if (options.ensureBash !== undefined) {
+        let ensured: GlobalBashEnsureResult
+        try {
+          ensured = options.ensureBash()
+        } catch (error) {
+          ensured = { installed: false, reason: messageOf(error) }
+        }
+        if (!ensured.installed) {
+          const attempt: ReplaceAttempt = {
+            applied: false,
+            reason: ensured.reason ?? 'the plugin-scope bash tool is not registered',
+          }
+          diag(`replace: skipped agent=${agent.id}: ${attempt.reason ?? 'unknown'}`)
+          options.onAttempt(attempt, agent)
+          return
+        }
+      }
+      const foreignRoots = foreignRootsOf(options.cache, profile)
       const attempt = replaceTerminalTool(options.host, agent, settings, profile, foreignRoots)
       options.onAttempt(attempt, agent)
     } catch (error) {
@@ -253,6 +369,16 @@ export function registerReplacement(options: ReplaceListenerOptions): () => void
     }
   }
   const dispose = options.host.on('agent/created', listener)
+  // DSH 0.3 keeps live agents across a plugin recomposition. Idempotently
+  // apply the pwsh restriction/prompt shadow to agents that already exist.
+  const agents = readService<{ list?: () => unknown[] }>(options.host, 'agents')
+  if (agents !== undefined && typeof agents.list === 'function') {
+    try {
+      for (const agent of agents.list()) listener({ agent })
+    } catch (error) {
+      diag(`replace: live-agent scan failed: ${messageOf(error)}`)
+    }
+  }
   return typeof dispose === 'function' ? dispose as () => void : () => undefined
 }
 

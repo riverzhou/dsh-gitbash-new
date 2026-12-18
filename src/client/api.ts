@@ -1,4 +1,9 @@
-/** Same-origin `/api/dsh-gitbash/*` calls (the carrier owns auth). */
+/**
+ * Same-origin `/api/dsh-gitbash/*` calls (the carrier owns auth). The Host
+ * registers exact routes with a leading slash; like official client RPC, the
+ * browser sends the document-relative form so a subpath/custom carrier resolves
+ * it under the DSH mount instead of the origin root.
+ */
 import { ROUTE_DISCOVER, ROUTE_STATE, ROUTE_VALIDATE } from '../shared/protocol.ts'
 import type { DiscoverView, StateView, ValidateView } from '../shared/protocol.ts'
 
@@ -7,12 +12,13 @@ const REQUEST_TIMEOUT_MS = 20_000
 
 /** POST JSON and unwrap the route's typed payload. */
 async function post<T>(path: string, body: unknown, timeoutMs = REQUEST_TIMEOUT_MS): Promise<T> {
+  const relativePath = path.replace(/^\/+/, '')
   const timeout = typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
     ? AbortSignal.timeout(timeoutMs)
     : undefined
   let response: Response
   try {
-    response = await fetch(path, {
+    response = await fetch(relativePath, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(body),

@@ -53,12 +53,12 @@ const styles: Record<string, CSSProperties> = {
     border: '1px solid var(--dsw-alias-border-l2, color-mix(in srgb, currentColor 22%, transparent))',
     borderRadius: 6,
     backgroundColor: 'var(--dsw-alias-bg-layer-2, Canvas)',
-    color: 'var(--dsw-alias-brand-text, CanvasText)',
+    color: 'var(--dsw-alias-label-primary, CanvasText)',
     fontSize: 12,
   },
   option: {
     backgroundColor: 'var(--dsw-alias-bg-layer-2, Canvas)',
-    color: 'var(--dsw-alias-brand-text, CanvasText)',
+    color: 'var(--dsw-alias-label-primary, CanvasText)',
   },
   input: {
     flex: 1,
@@ -67,7 +67,7 @@ const styles: Record<string, CSSProperties> = {
     border: '1px solid var(--dsw-alias-border-l2, color-mix(in srgb, currentColor 22%, transparent))',
     borderRadius: 6,
     backgroundColor: 'var(--dsw-alias-bg-layer-1, Canvas)',
-    color: 'var(--dsw-alias-brand-text, CanvasText)',
+    color: 'var(--dsw-alias-label-primary, CanvasText)',
     fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
     fontSize: 12,
   },

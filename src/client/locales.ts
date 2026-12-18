@@ -3,8 +3,8 @@ export const LOCALE_NS = 'dsh-gitbash'
 
 const zh: Record<string, string> = {
   title: '终端工具（Git Bash / MSYS2）',
-  subtitle: '在 Windows 上把模型终端工具从 PowerShell 换成 Git Bash 或 MSYS2 bash。仅对新会话生效。',
-  subtitleShort: 'Windows 上用 bash 替代 pwsh；仅对新会话生效。',
+  subtitle: '在 Windows 上把模型终端工具从 PowerShell 换成 Git Bash 或 MSYS2 bash。配置更改会用于后续工具调用。',
+  subtitleShort: 'Windows 上用 bash 替代 pwsh；配置更改用于后续工具调用。',
   shell: 'Shell',
   refresh: '刷新',
   refreshing: '刷新中…',
@@ -70,8 +70,8 @@ const zh: Record<string, string> = {
 
 const en: Record<string, string> = {
   title: 'Terminal tool (Git Bash / MSYS2)',
-  subtitle: 'Replace the model terminal tool with Git Bash or MSYS2 bash on Windows. Applies to new sessions only.',
-  subtitleShort: 'Use bash instead of pwsh on Windows; applies to new sessions only.',
+  subtitle: 'Replace the model terminal tool with Git Bash or MSYS2 bash on Windows. Changes apply to subsequent tool calls.',
+  subtitleShort: 'Use bash instead of pwsh on Windows; changes apply to subsequent tool calls.',
   shell: 'Shell',
   refresh: 'Refresh',
   refreshing: 'Refreshing…',

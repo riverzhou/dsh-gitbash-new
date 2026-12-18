@@ -9,7 +9,10 @@ test('settings controls keep the DSH theme-token contract', () => {
   // both the control and its options must carry the theme tokens. A fallback
   // keeps old hosts readable when the tokens are absent.
   assert.equal(client.includes('--dsw-alias-bg-layer-2'), true)
-  assert.equal(client.includes('--dsw-alias-brand-text'), true)
+  assert.equal(client.includes('--dsw-alias-bg-layer-1'), true)
+  assert.equal(client.includes('--dsw-alias-label-primary'), true)
+  assert.equal(client.includes('--dsw-alias-brand-text'), false)
   assert.equal(client.includes('--dsw-alias-border-l2'), true)
+  assert.equal(client.includes('--dsw-alias-state-error-primary'), true)
   assert.equal(client.includes('CanvasText'), true)
 })

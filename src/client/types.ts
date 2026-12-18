@@ -1,7 +1,7 @@
 /**
- * Client-side structural projections (0.2.2). The bundle may require only the
- * page seed modules (`react` / `react/jsx-runtime`), so DSH client packages are
- * reached through services and typed by shape here.
+ * Client-side structural projections (0.3.0-rc.4). The bundle may require only
+ * the page seed modules (`react` / `react/jsx-runtime`), so DSH client packages
+ * are reached through services and typed by shape here.
  */
 
 export type Translate = (key: string, params?: Record<string, string>) => string
@@ -24,7 +24,7 @@ export interface SlotsServiceLike {
   register(options: SlotRegisterOptionsLike, component: (props: unknown) => unknown): unknown
 }
 
-/** Snapshot of a config form (0.2.2: no `mode` field). */
+/** Snapshot of a config form (DSH 0.3: typed status, no removed `mode` field). */
 export interface SettingsScopeSnapshotLike<T> {
   readonly status: 'loading' | 'ready' | 'unavailable'
   readonly value: T | undefined
@@ -49,27 +49,14 @@ export interface SettingsScopeLike<T> {
 /** The official `configForms` service. */
 export interface ConfigFormsLike {
   get<T>(entryId: string): SettingsScopeLike<T>
-  /** Invoke `register` once the given namespaces are served (0.2.2). */
+  /** Invoke `register` once the given namespaces are served. */
   whileServed?(
     namespaces: readonly string[],
     register: (served: ReadonlySet<string>) => () => void,
   ): () => void
 }
 
-/** The family compatibility binder (`webUiSettings` / old `settingsScope`). */
-export interface SettingsScopeBinderLike {
-  bind<T>(spec: { namespace: string; decode?: (section: unknown) => T | undefined }): SettingsScopeLike<T>
-}
-
 export interface PluginClientContextLike {
   get(name: string): unknown
   effect?(callback: () => (() => void) | void, label?: string): unknown
-  inject?(services: readonly string[], callback: (scope: PluginClientContextLike) => void): unknown
-}
-
-/** The plugin config as the form exposes it. */
-export interface ClientConfig {
-  readonly bashPath: string
-  readonly msystem: string
-  readonly compat: string
 }

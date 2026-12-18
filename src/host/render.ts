@@ -86,7 +86,7 @@ export function parseExitStatus(text: string): { body: string } & ({ exitCode: n
   if (signal?.[1] !== undefined) return { body: text.slice(0, signal.index), signal: signal[1] }
   const exit = /\n\[exit code: (-?\d+|null)\]$/.exec(text)
   if (exit?.[1] !== undefined) {
-    // DSH 0.2.2-rc.3's Web card parser accepts an explicit null exit code and
+    // DSH 0.3's Web card parser accepts an explicit null exit code and
     // renders its "no exit code" pill; the Host renderer emits that literal
     // for a settled process without an exit status.
     return { body: text.slice(0, exit.index), exitCode: exit[1] === 'null' ? null : Number(exit[1]) }
@@ -123,7 +123,7 @@ export function renderResult(result: ForegroundValue): string {
 /**
  * Render a foreground call that stopped waiting and moved to a background job.
  *
- * 0.2.2 dropped the trailing hand-off guidance from the official renderer: the
+ * DSH 0.3 keeps the official renderer without trailing hand-off guidance: the
  * `tool:jobs` prompt section owns how to follow up, and repeating it here made
  * every promoted result longer than the official one. Keep the marker, drop the
  * sentence.

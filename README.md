@@ -11,8 +11,10 @@ escalation, terminal cards, PTC and `meta.cwd`.
 This is the complete user manual and reference. It covers installation, daily
 usage, the security model, settings, troubleshooting and development.
 
-> **Minimum DSH: 0.2.2-rc.3.** Windows 10/11 only. The replacement applies to **new
-> sessions**; existing sessions keep the tools they were created with.
+> **DSH 0.3.0-rc.4 baseline (`^0.3.0-rc.4`).** Windows 10/11 only. The plugin
+> registers one plugin-scope `bash` tool with tool-owned guidance; per-agent
+> `pwsh` hiding respects preset/subagent restrictions. Settings changes apply to
+> the next tool call.
 
 ---
 
@@ -38,18 +40,25 @@ usage, the security model, settings, troubleshooting and development.
 
 ## What you get
 
-- **One `bash`, no `pwsh`** in the model tool catalogue: `tools.restrict` hides
-  `pwsh`, the `tool:pwsh` prompt section is shadowed, and `tool:bash` is added.
-  The replacement applies to new sessions; existing ones are not retrofitted.
+- **One `bash`, no `pwsh`** in the model tool catalogue: a single plugin-scope
+  `bash` registration with `ctx.tools`-owned guidance replaces pwsh; per-agent
+  `tools.restrict({ deny: ['pwsh'] })` hides the PowerShell tool and its prompt
+  section. Preset, parent and subagent allow/deny filters still apply to bash
+  because it is inherited rather than registered in each agent's own layer. The
+  built-in `chat` preset is left untouched, and live agents are retrofitted
+  when the plugin is enabled.
 - **Two shell families, one selector**: Git for Windows (default priority) or
   MSYS2 (`UCRT64`, `MINGW64`, `CLANG64`, `CLANGARM64`, `MINGW32`, `MSYS`).
   Discovery reads the registry, `where.exe`, PATH and the usual install roots,
   validates the candidate with `bash --version`, and never proposes WSL's
   `bash.exe`.
-- **Official tool contract**: `description`, `command`, `timeoutMs`, `workdir`,
-  `run_in_background`, `sandbox_permissions` / `justification`, POSIX and
-  Windows-form workdirs, the same `[exit code: N]`, `[stderr]` and truncation
-  spill markers, and `meta.cwd` for the terminal card.
+- **Official 0.3 tool contract**: `description`, `command`, `timeoutMs`,
+  `workdir`, `run_in_background`, `sandbox_permissions` / `justification`, POSIX
+  and Windows-form workdirs, the same `[exit code: N]`, `[stderr]` and
+  truncation spill markers, and `meta.cwd` for the terminal card. The model
+  schema keeps `description` required, while execution/replay accepts its
+  omission as DSH 0.3 does. Repeated or weaker sandbox modes are no-ops;
+  unadvertised escalation fields are `ToolArgsError`.
 - **Background work**: `run_in_background` returns a job id; collect with
   `job_output`, stop with `job_kill`, and a foreground call past its deadline is
   promoted to a job instead of being killed.
@@ -60,8 +69,8 @@ usage, the security model, settings, troubleshooting and development.
 - **Windows-specific correctness**: the `signalNumber << 8` exit encoding
   becomes `[killed by signal: SIGTERM]`, and inherited Windows `PWD` /
   `OLDPWD` are tombstoned so `pwd` stays POSIX.
-- **Native DSH display**: terminal cards, the `1 background task` /
-  `1 subagent` header badges, job cards and subagent cards are rendered by DSH
+- **Native DSH display**: terminal cards, the Session panel, job cards and
+  subagent cards are rendered by DSH
   itself — the plugin registers a `bash` tool with `meta.cwd`, it does not draw
   its own chat UI.
 - **A compact settings row** with automatic discovery, an instant profile
@@ -70,14 +79,14 @@ usage, the security model, settings, troubleshooting and development.
   runs bash unconfined and labels the result with `[compat: ...]`, `read-only`
   refuses, and `strict` allows only `danger-full-access`. See
   [Security model](#security-model-read-this-first).
-- **Verified**: 136 unit and integration tests, plus real-machine smoke on DSH
-  `0.2.2-rc.3` (MSYS2: settings route and real settings row, 40-tool catalog,
-  direct/promoted/background calls, `invalid arguments:` text) and the earlier
-  DSH `0.2.2-rc.1` runs for Git/MSYS2 (direct, promoted, background, subagent
-  calls; 0.2.4 audit 31/31 + 15/15 settings-page checks; 0.2.5 manual-path UI
-  13/13; 0.2.6 read-only refusal, approval allow/deny, hostile `BASH_ENV`
-  clearing, large-output spill, job kill). 0.2.8 is the full audit round with
-  fresh light/dark screenshots.
+- **Verified on DSH 0.3.0-rc.4**: 150 unit/integration tests (including real
+  `ToolsService` restriction contracts and a real React 19 render),
+  `selftest` 14 checks, and 13 deployed contract bundle groups. A fresh isolated
+  DSH 0.3.0-rc.4 profile with this plugin ran a live Git Bash call
+  (`MINGW64`), a background job with exit code 3, a 200 ms timeout promotion,
+  assembled a model request with `bash` and no `pwsh`, and rendered the updated
+  settings row in headless Chromium without console errors. Earlier 0.2.x
+  evidence remains in [docs/SMOKE.md](docs/SMOKE.md).
 
 ---
 
@@ -85,10 +94,10 @@ usage, the security model, settings, troubleshooting and development.
 
 | Item | Requirement |
 |---|---|
-| DSH | `>= 0.2.2-rc.3` (tested on desktop runtime `0.2.2-rc.3`) |
+| DSH | `^0.3.0-rc.4` (tested on desktop runtime `0.3.0-rc.4`) |
 | Windows | Windows 10/11, x64; MSYS2 arm64 environments are also supported |
 | bash provider | Git for Windows and/or MSYS2 |
-| Node.js | `>= 24.9`, development/build only (the DSH 0.2.2-rc.3 floor) |
+| Node.js | `^24.22.3 \|\| >=26.13.1`, development/build only (the DSH 0.3.0 floor; DSH Desktop bundles v24.22.3) |
 | Optional | Cygwin, best-effort and not recommended |
 
 - Git Bash and MSYS2 both use the MSYS2 runtime. That runtime cannot start
@@ -104,12 +113,12 @@ usage, the security model, settings, troubleshooting and development.
 ### Use the CLI that ships with DSH Desktop
 
 Do **not** use an old global npm `dsh` (for example `0.1.7`); it does not know
-the 0.2.2-rc.3 plugin/profile contract. Use the CLI under the desktop install:
+the DSH 0.3 plugin/profile contract. Use the CLI under the desktop install:
 
 ```bat
 set "DSH_CLI=%LOCALAPPDATA%\Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd"
 %DSH_CLI% --version
-:: expect 0.2.2-rc.3 or newer
+:: expect 0.3.0-rc.4 or newer within 0.3.x
 ```
 
 Fully quit DSH Desktop before changing a profile.
@@ -131,7 +140,7 @@ Reopen DSH, then hard-refresh the Web UI (`Ctrl+Shift+R`).
 ### From npm (published)
 
 ```bat
-%DSH_CLI% plugin --profile desktop add @riverzh/dsh-gitbash@0.2.8
+%DSH_CLI% plugin --profile desktop add @riverzh/dsh-gitbash@0.3.0
 ```
 
 Use `@riverzh/dsh-gitbash@latest` for the newest release.
@@ -166,9 +175,9 @@ If it is already installed, remove or disable it first:
 %DSH_CLI% plugin --profile desktop remove dsh-tweaks-git-bash-terminal-tool
 ```
 
-When both are present, the first one to replace wins; the later one usually
-skips because `pwsh` is no longer restrictable. The log contains
-`skipped ... pwsh is not restrictable`.
+When both are present they compete for the same model-visible `bash` name and
+`pwsh` restriction; remove one instead of relying on load order. Check
+`%TEMP%\dsh-gitbash.log` for the plugin's `replace:` lines if needed.
 
 ---
 
@@ -180,20 +189,20 @@ skips because `pwsh` is no longer restrictable. The log contains
    profile.
 4. Keep **Compatibility** at **Compatibility mode (recommended)** unless you
    want strict mode.
-5. Start a **new** session and ask the model to run something:
+5. Start a session (or use an existing one after the plugin reload) and ask the
+   model to run something:
    *“Use bash to print the shell, cwd and Git status.”*
 6. Confirm the model calls `bash` (not `pwsh`) and the result carries the
    expected cwd.
 
-The settings row looks like this (DSH `0.2.2-rc.3`, 2026-11-14):
+The settings row on DSH `0.3.0-rc.4` (2026-12-18):
 
-![Settings row, dark theme](docs/images/settings-row-0.2.8-dark.png)
-![Settings row, light theme](docs/images/settings-row-0.2.8-light.png)
+![Settings row, dark theme](docs/images/settings-row-0.3.0.png)
 
-The Shell, Compatibility and MSYS2-environment controls use the DSH light/dark
-surface tokens, so the closed control and the open native list stay readable.
-The open-list captures below are from the original theme fix (DSH `0.2.1`); the
-same tokens and controls are used by 0.2.8:
+The Shell, Compatibility and MSYS2-environment controls use the current DSH
+label/surface tokens (`--dsw-alias-label-primary`, `--dsw-alias-bg-layer-1/2`,
+`--dsw-alias-border-l2`, `--dsw-alias-state-error-primary`). Historical 0.2.x
+light/dark and open-list captures remain in `docs/images/` for comparison.
 
 ![Shell dropdown in dark theme](docs/images/settings-dropdown-dark.png)
 ![Shell dropdown in light theme](docs/images/settings-dropdown-light.png)
@@ -238,17 +247,19 @@ The plugin therefore makes the trade-off **explicit**:
 
 | Parameter | Type | Required | Notes |
 |---|---|---|---|
-| `description` | string | yes | Clear 5–10 word description shown in the UI |
+| `description` | string | yes in the model schema | Clear 5–10 word description shown in the UI; execution/replay also accepts omission, matching DSH 0.3 `tool-bash` |
 | `command` | string | yes | Executed as `bash -c '<command>'`; use POSIX syntax |
-| `timeoutMs` | number | no | Positive; default `120000`, capped at `600000` |
+| `timeoutMs` | number | no | Positive; resolved by the mounted `ctx.shell` executor (defaults `120000`, cap `600000`) |
 | `workdir` | string | no | Working directory; relative paths resolve against the session cwd |
 | `run_in_background` | boolean | no | Return a job id immediately; no timeout applies |
 | `sandbox_permissions` | `workspace-write` \| `danger-full-access` | no | Request a wider mode when the session policy blocks the command |
 | `justification` | string | with escalation | One sentence for the user explaining why this command needs wider access |
 
-`run_in_background` and `sandbox_permissions` are feature-detected. The standard
-web preset composes the job service and sandboxing executor, so both are
-available; a minimal composition may expose only the basic parameters.
+`run_in_background` and `sandbox_permissions` are feature-detected from the
+composed job/shell services. The standard web preset makes both available; a
+minimal composition may expose only the basic parameters. The plugin follows
+`ctx.shell.resolve()` for timeout/output budgets and `ctx.jobs` reports an
+`exitCode` on completed jobs (a non-zero command exit is still a completed job).
 
 The tool runs a **fresh shell for every call**; it is `bash -c`, not a persistent
 PTY. Use `workdir` rather than `cd`.
@@ -293,8 +304,8 @@ bash, `pwd` is the MSYS POSIX form (for example `/d/project`).
 - Use `job_output` (with `wait: true` to block) and `job_kill` to collect or
   stop it. These are DSH's built-in job tools; the plugin registers the job as
   kind `bash`.
-- The Web UI shows a background-task badge on the session header and job cards
-  in the work steps.
+- The DSH Session panel / job cards show background work; the plugin does not
+  draw its own cards.
 - Background jobs have **no timeout**; stop them explicitly.
 
 ### Timeouts and promotion
@@ -316,14 +327,21 @@ sandbox_permissions: "workspace-write"   (or "danger-full-access")
 justification: "Need to write the build cache under <path> because ..."
 ```
 
-DSH asks the user. Approval applies to that one call. In `compat: strict`,
-`workspace-write` is refused, so escalation must target `danger-full-access`.
+DSH asks the user for a strictly wider mode. Approval applies to that one call.
+Requests for the current mode or a weaker mode keep the effective mode without
+asking; on DSH 0.3 an escalation field the composition does not advertise is a
+`ToolArgsError` (`invalid arguments: ...`). In `compat: strict`,
+`workspace-write` is refused by this plugin, so escalation must target
+`danger-full-access`.
 
 ### Subagents, PTC and the UI
 
-- A DSH subagent inherits the parent's tool layer. After this plugin replaces
-  `pwsh` in the parent, a new child has `bash` and no `pwsh`; this was verified
-  for Git and MSYS2.
+- A DSH subagent inherits the parent's tool layer. The plugin registers `bash`
+  once on its plugin scope and uses `tools.register`'s tool-owned guidance, so
+  parent/preset/subagent `tools.restrict({ allow/deny })` filters can hide or
+  keep bash. It no longer registers a fresh agent-local bash that would bypass
+  those filters. The built-in `chat` preset (which intentionally permits only
+  web tools) is skipped.
 - The child runs its own bash calls in its own session; the parent receives a
   subagent card/notice and the header shows `1 subagent`. Use **View subagent**
   to inspect the child conversation.
@@ -444,8 +462,11 @@ Configuration is stored in the profile's `cordis.patch.yml`:
   only `auto` / `MINGW64`; any other value is reported as an invalid profile
   instead of being silently ignored.
 - `compat` is `auto` or `strict`.
-- Settings are read when a new agent is created. **Existing sessions are not
-  retrofitted**; start a new session (subagents inherit from their parent).
+- Settings are read for every tool call: a save applies to subsequent bash
+  calls in existing and new sessions. The profile/compatibility also follows
+  changes made by editing the form; no session restart is required. A manual
+  `cordis.patch.yml` edit still needs a DSH restart. Live agents are also
+  retrofitted when this plugin is enabled or reloaded.
 - The settings form is the normal path; hand-editing the patch also works but
   requires a DSH restart.
 
@@ -497,8 +518,8 @@ UCRT64, you are probably running an older plugin build or a stale session.
 | Symptom | What to do |
 |---|---|
 | Settings says no bash found | Install Git for Windows or MSYS2; click **Refresh**; or enter `<root>\usr\bin\bash.exe` manually (no quotes) |
-| New session still has `pwsh` | Confirm DSH `>= 0.2.2-rc.3`, the plugin is in the profile bundles, and DSH was restarted; inspect `%TEMP%\dsh-gitbash.log` for `replace:` |
-| Only old sessions have no bash | Replacement is per-agent; start a new session. Subagents inherit from their parent |
+| New session still has `pwsh` | Confirm DSH satisfies `^0.3.0-rc.4`, the plugin is in the profile bundles, and DSH was restarted; inspect `%TEMP%\dsh-gitbash.log` for `replace:` |
+| A subagent or Chat session has no bash | Check the preset/child tool filter: inherited `bash` follows `tools.restrict` allow/deny, and the built-in Chat preset intentionally excludes terminal tools |
 | Git session reports `MSYSTEM=UCRT64` | Old `bin\bash.exe` path/build; use Auto/Refresh; current builds canonicalize to `usr\bin\bash.exe` |
 | MSYS2 environment not installed | Install it in MSYS2; the profile only lists environments whose `bin` directory exists |
 | `CreateFileMapping ... Win32 error 5` / `couldn't create signal pipe` | The process was started inside the Windows ACL sandbox. This plugin runs bash unconfined in `compat: auto`; remove custom confinement or use a supported preset |
@@ -508,7 +529,7 @@ UCRT64, you are probably running an older plugin build or a stale session.
 | Background jobs are unavailable | The preset did not compose `ctx.jobs`; use the standard web preset or run in the foreground with a timeout |
 | `job_kill` / `job_output` missing | They are separate DSH tools, not part of bash; ensure the jobs tool group is in the preset |
 | Settings row is missing | DSH too old, plugin not loaded, or the Web client was not rebuilt/refreshed; restart DSH and hard-refresh |
-| Cannot find the Git/MSYS2 selector, or changing it does not affect this session | The selector is only in **Settings → General → Terminal tool (Git Bash / MSYS2)**; the built-in **Terminal** card is the separate UI-terminal plugin. Changes persist immediately but apply to **new sessions** only |
+| Cannot find the Git/MSYS2 selector, or changing it does not affect the next call | The selector is only in **Settings → General → Terminal tool (Git Bash / MSYS2)**; the built-in **Terminal** card is the separate UI-terminal plugin. Changes persist immediately and apply to subsequent tool calls |
 | Path has spaces | Enter the absolute path; surrounding single/double quotes are tolerated and stripped |
 | WSL bash is not listed | Intentional; WSL cannot be driven through this profile/environment model |
 | Output seems cut off | Long output is tail-truncated; use the reported spill path for the full file |
@@ -520,18 +541,20 @@ UCRT64, you are probably running an older plugin build or a stale session.
 - **Plugin log**: `%TEMP%\dsh-gitbash.log` (typically
   `C:\Users\<you>\AppData\Local\Temp\dsh-gitbash.log`). One line per event:
   `apply`, capability probing, `replace: applied ...` or
-  `skipped ... pwsh is not restrictable`.
+  `replace: registered global bash tool`, `replace: applied ...`, or
+  `skipped ...`.
 - **Settings state**: `/api/dsh-gitbash/state` (authenticated), used by the
   row; `/discover` and `/validate` are also available to the client. They are
   not a public unauthenticated API.
 - **DSH Developer Tools**: raw session events, message grouping and the Node
   backend are the authoritative view for job and subagent cards.
 - **Compatibility check**: `pnpm compatcheck` reads the installed runtime
-  version, enforces the plugin's `engines.dsh` floor, and compares the deployed
-  official Host and Client bundles with the strings this plugin depends on,
-  including the 0.2.2-rc.3 `ToolArgsError` / `ToolContextUnavailableError` /
-  `SandboxEscalationError` / `WorkingDirectoryError` / `ShellEnvError` messages
-  and the official `JobError` / `SubprocessError` code lists. Use
+  version/manifest, enforces `engines.dsh`, checks that Node and schemastery
+  match DSH, and compares all deployed `lib/*.js` chunks of the official Host
+  and Client packages with the strings this plugin depends on, including DSH
+  0.3's `ToolArgsError` / `ToolContextUnavailableError` /
+  `SandboxEscalationError` / `WorkingDirectoryError` / `ShellEnvError` messages,
+  `JobError` / `SubprocessError` code lists, and current theme tokens. Use
   `node scripts/compatcheck.mjs --require` as a release gate (a missing
   `app.asar` otherwise skips with exit 0).
 
@@ -541,14 +564,20 @@ For a full real-machine transcript, see [docs/SMOKE.md](docs/SMOKE.md).
 
 ## Compatibility and upgrades
 
-- Minimum DSH: **0.2.2-rc.3**. The plugin uses structural projections of official
-  services (`ctx.subprocess`, `ctx.jobs`, `ctx.sandboxPolicy`, `ctx.shellEnv`,
-  `ctx.workingDirectory`, `ctx.approval`, `ctx.configForms`, etc.) and does not
-  import private DSH packages.
+- Baseline DSH: **0.3.0-rc.4** (`engines.dsh: ^0.3.0-rc.4`). The plugin uses
+  structural projections of official services (`ctx.tools`,
+  `ctx.systemPrompt`, `ctx.subprocess`, `ctx.jobs`, `ctx.sandboxPolicy`,
+  `ctx.shell`, `ctx.shellEnv`, `ctx.workingDirectory`, `ctx.approval`,
+  `ctx.configForms`, etc.) and does not import private DSH packages at runtime.
 - Replacement needs `ctx.subprocess.spawn` **and** `ctx.sandboxPolicy.resolve`:
   bash is spawned outside DSH's confinement, so the policy service is the only
   source of the session mode. If either is missing, the plugin keeps the
   preset's `pwsh` and the settings row shows the missing capability.
+- `bash` is registered once on the plugin scope with `guidance: { section:
+  'tool:bash', order: 'TOOL_BASH', retirement: ... }`; `ctx.tools.register`
+  renders that guidance only while the viewing scope resolves bash. Each agent
+  only gets `restrict({ deny: ['pwsh'] })` plus a scoped `tool:pwsh` prompt
+  shadow. This is why preset and subagent restrictions remain effective.
 - `agent/created`, `tools.restrict`, `tool:bash` / `tool:pwsh` section names,
   result markers and `meta.cwd` are the critical integration points. A wrong
   event name would be a silent no-op, so the test suite asserts the strings.
@@ -559,24 +588,19 @@ For a full real-machine transcript, see [docs/SMOKE.md](docs/SMOKE.md).
      `src/`
   4. restart DSH and hard-refresh the Web UI
 - Non-Windows does not register any behaviour: `package.json` declares
-  `dsh.bundle.platforms: ["win32"]` (DSH 0.2.2 Host admission) and
+  `dsh.bundle.platforms: ["win32"]` (DSH Host admission) and
   `cordis.patch.yml` disables the entry when `process.platform !== 'win32'`.
 
-**Verified on 2026-11-14:** DSH `0.2.2-rc.3` (desktop runtime) with the
-`gitbash-uitest` profile: the settings route and its real light/dark settings
-row, the 40-tool catalog (`bash` present, `pwsh` absent), a real MSYS2 UCRT64
-`bash` call with the compat note and `meta.cwd`, a background job, timeout
-promotion, and the `Error: invalid arguments: ...` text were exercised; the
-0.2.8 audit added the client/host regression tests and the hardening listed in
-CHANGELOG. The previous rounds on
-DSH `0.2.2-rc.1` remain evidence for Git, subagents, SIGTERM normalization,
-relative workdir, strict refusal and the real settings row (31/31 scenario
-checks and 15/15 UI checks); 0.2.5 added a 13/13 manual path flow (MSYS2 → Git)
-through the real UI; 0.2.6 added read-only refusal, approval allow/deny,
-workspace-write escalation labeling, a 108 KB tail/spill result, a live
-`job_kill`, `/tmp` workdir, end-to-end clearing of a hostile
-`BASH_ENV`/exported function, and a clean final settings row. Raw events:
-[docs/SMOKE.md](docs/SMOKE.md).
+**Verified on 2026-12-18:** DSH `0.3.0-rc.4` (bundled Node v24.22.3) in an
+isolated profile with a `link:` install of this checkout: real Git Bash
+execution (`MINGW64`, compat note, `cwd`), a background job whose terminal view
+has `exitCode: 3`, a 200 ms promotion to a completed job, a model-request header
+with `bash` present and `pwsh` absent, the updated guidance in the assembled
+system prompt, and the updated settings row rendered in real Chromium with no
+console errors. The model provider returned a 402 quota error after the request
+was assembled, so no assistant text turn is claimed; tool execution was driven
+through the real DSH host and is recorded in [docs/SMOKE.md](docs/SMOKE.md).
+Earlier 0.2.x Git/MSYS2, approval, sandbox and UI evidence is historical.
 
 ---
 
@@ -586,8 +610,8 @@ workspace-write escalation labeling, a 108 KB tail/spill result, a live
 pnpm install
 pnpm build        # lib/index.js + lib/client.js
 pnpm check        # tsc --noEmit
-pnpm test         # node:test; 136 tests, including real Git/MSYS2 when present
-pnpm selftest     # pure-logic checks, no DSH needed
+pnpm test         # node:test; 150 tests, including real Git/MSYS2 and real DSH ToolsService contracts
+pnpm selftest     # pure-logic checks, no DSH needed (14 checks)
 pnpm compatcheck  # contract-string check against the installed DSH
 ```
 
@@ -628,8 +652,8 @@ pnpm test
 pnpm pack
 ```
 
-The npm package is `@riverzh/dsh-gitbash` (the DSH entry id stays `dsh-gitbash`) with `engines.dsh = ">=0.2.2-rc.3"` and
-`engines.node = ">=24.9.0"`. It ships the host entry, client bundle, `lib/`, `src/`,
+The npm package is `@riverzh/dsh-gitbash` (the DSH entry id stays `dsh-gitbash`) with `engines.dsh = "^0.3.0-rc.4"` and
+`engines.node = "^24.22.3 || >=26.13.1"`. It ships the host entry, client bundle, `lib/`, `src/`,
 `cordis.patch.yml`, docs and both READMEs. `dsh.bundle.platforms` restricts the
 bundle to Windows, so a non-Windows DSH skips it before the patch is read.
 
@@ -643,11 +667,13 @@ bundle to Windows, so a non-Windows DSH skips it before the patch is read.
   [Security model](#security-model-read-this-first). There is no safe toggle
   that makes MSYS2 run inside the ACL sandbox.
 - **WSL excluded**; Cygwin is best-effort and experimental.
-- **Existing sessions are not migrated**; settings apply to new agents.
+- **Local Windows host only**: the bash tool has no `host: 'bound'` routing; a
+  call targeting a non-local DSH execution host is rejected safely
+  (`HOST_UNSUPPORTED`) rather than run locally. Local sessions are unaffected.
 - **Background jobs have no timeout**; stop them explicitly.
 - **Output is tail-truncated**; use the spill file for full output.
-- **The replacement is per-agent**: a child inherits the parent's layer, but a
-  child created before the plugin was active will not be retrofitted.
+- **Restrictions are authoritative**: a parent/preset/subagent filter that
+  denies `bash` hides it from that scope, and Chat keeps its web-only tools.
 
 ---
 

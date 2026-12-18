@@ -44,13 +44,29 @@ test('repeating the effective mode needs no approval', async () => {
   assert.equal(calls.length, 0)
 })
 
-test('a non-wider target fails closed', async () => {
+test('a weaker target keeps the effective mode without prompting (DSH 0.3)', async () => {
+  const calls = []
+  const mode = await approveEscalation(
+    { requestedMode: 'read-only', justification: 'narrower', effectiveMode: 'workspace-write', subject: 'command' },
+    { approver: approver('allowed-once', calls), agent, callId: 'c1', toolName: 'bash' },
+  )
+  assert.equal(mode, 'workspace-write')
+  assert.equal(calls.length, 0)
+  const full = await approveEscalation(
+    { requestedMode: 'workspace-write', justification: 'narrower still', effectiveMode: 'danger-full-access', subject: 'command' },
+    { approver: approver('rejected', calls), agent, callId: 'c1', toolName: 'bash' },
+  )
+  assert.equal(full, 'danger-full-access')
+  assert.equal(calls.length, 0)
+})
+
+test('an unknown escalation target fails closed with the current message', async () => {
   await assert.rejects(
     approveEscalation(
-      { requestedMode: 'read-only', justification: 'narrower', effectiveMode: 'workspace-write', subject: 'command' },
+      { requestedMode: 'superuser', justification: 'invalid target', effectiveMode: 'workspace-write', subject: 'command' },
       { approver: approver('allowed-once'), agent, callId: 'c1', toolName: 'bash' },
     ),
-    /not strictly wider/,
+    /unsupported sandbox escalation from "workspace-write" to "superuser"/,
   )
 })
 
@@ -66,7 +82,7 @@ test('allowed-once resolves the wider mode and sends the official reason shape',
   assert.equal(calls[0].displayReason.zh, '允许本次操作使用 danger-full-access 权限：needs node_modules')
 })
 
-test('escalation display reason covers every 0.2.2 locale', () => {
+test('escalation display reason covers every DSH locale', () => {
   const mode = 'workspace-write'
   const justification = 'read the lockfile'
   const display = escalationDisplayReason(mode, justification)
@@ -126,7 +142,7 @@ test('escalation failures carry the official SandboxEscalationError identity', a
   )
   await assert.rejects(
     approveEscalation(
-      { ...base, requestedMode: 'read-only' },
+      { ...base, requestedMode: 'superuser' },
       { approver: approver('allowed-once'), agent, callId: 'c1', toolName: 'bash' },
     ),
     error => error.name === 'SandboxEscalationError' && error.code === 'SANDBOX_ESCALATION_INVALID_ARGUMENT',

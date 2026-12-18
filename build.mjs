@@ -22,7 +22,7 @@ const hostOptions = {
   bundle: true,
   format: 'esm',
   platform: 'node',
-  target: 'node22',
+  target: 'node24',
   packages: 'external',
   sourcemap: true,
   logLevel: 'info',

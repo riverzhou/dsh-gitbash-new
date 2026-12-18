@@ -1,5 +1,5 @@
 /**
- * Error identities mirrored from DSH 0.2.2-rc.3.
+ * Error identities mirrored from DSH 0.3.0-rc.4.
  *
  * A third-party plugin cannot import `@deepseek-ai/dsh-error`, so the tool
  * registry's `error instanceof HarnessError` check never records `error.info`

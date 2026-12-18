@@ -7,7 +7,7 @@
  */
 import { Config, readSettings } from './host/settings.ts'
 import { createDiscoveryCache } from './host/discover.ts'
-import { registerReplacement } from './host/replace.ts'
+import { registerGlobalBash, registerReplacement } from './host/replace.ts'
 import { registerRoutes } from './host/routes.ts'
 import { diag, diagFile } from './host/diag.ts'
 import type { HostContextLike, ShellServiceLike } from './host/types.ts'
@@ -99,10 +99,19 @@ export function apply(ctx: HostContextLike, config?: unknown): void {
     lastReplace: () => state.lastReplace,
   })
 
+  // One plugin-scope registration, inherited by every agent. Keeping bash out
+  // of each agent's own tool layer lets preset/parent/subagent restrictions
+  // filter it, and its `guidance` ties the prompt section to that visibility.
+  const globalBash = registerGlobalBash({ host: ctx, settings: settingsForSession, cache })
+  ctx.effect?.(() => globalBash.dispose, 'dsh-gitbash: global bash tool')
+  const ensured = globalBash.ensure()
+  diag(ensured.installed ? 'replace: global bash tool ready' : `replace: global bash tool pending: ${ensured.reason ?? 'unknown'}`)
+
   const dispose = registerReplacement({
     host: ctx,
     settings: settingsForSession,
     cache,
+    ensureBash: globalBash.ensure,
     onAttempt: (attempt, agent) => {
       state.lastReplace = {
         at: Date.now(),
@@ -128,6 +137,6 @@ export { processOutcome } from './host/jobs.ts'
 export { createBashTool } from './host/bash-tool.ts'
 export { renderResult, renderPromoted, parseExitStatus, compatNote } from './host/render.ts'
 export { approveEscalation, escalationDisplayReason, ESCALATION_TARGETS, WIDER_MODES, validateEscalationArgs, sandboxPermissionsDescription, sandboxDenialMarker, escalationHintMarker } from './host/escalation.ts'
-export { registerReplacement, replaceTerminalTool, probeCapability, PWSH_TOOL_NAME } from './host/replace.ts'
+export { registerGlobalBash, registerReplacement, replaceTerminalTool, probeCapability, PWSH_TOOL_NAME } from './host/replace.ts'
 export { registerRoutes } from './host/routes.ts'
 export { diag, diagFile } from './host/diag.ts'

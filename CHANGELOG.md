@@ -3,6 +3,131 @@
 All notable changes to this project are documented here. One version per
 entry; the Git history is the evidence.
 
+## 0.3.0 — 2026-12-18
+
+DSH `0.3.0-rc.4` sync release (declared `^0.3.0-rc.4`, tested against DSH Desktop
+`0.3.0-rc.4` and the matching local `deepseek-harness` checkout). The baseline
+moves from DSH 0.2.2-rc.3 to DSH 0.3.0-rc.4; Node follows DSH's
+`^24.22.3 || >=26.13.1` requirement and the Web client follows the React 19
+page-seed runtime.
+
+### Tool registry and scope (DSH 0.3)
+
+- **One plugin-scope `bash` tool, not one per agent.** DSH 0.3's
+  `tools.restrict` filters only inherited registrations; registering bash in
+  `agent.ctx` bypassed preset/parent/subagent allow/deny filters. `bash` now
+  lives once on the plugin scope and carries
+  `guidance: { section:'tool:bash', order:'TOOL_BASH', retirement:... }`, so
+  `ctx.tools.register` shows its prompt only while the viewing scope resolves
+  the tool. The per-agent listener now only hides `pwsh` and shadows its prompt.
+- **Restrictions are tested against the real `ToolsService`/`SystemPrompt`**
+  (`tests/contract-0.3.0.test.mjs`): a deny installed before/after plugin load,
+  and a parent/preset deny, hide the inherited bash and empty its guidance.
+- **Live agents are retrofitted** on plugin apply via `ctx.get('agents')?.list()`;
+  the built-in `chat` preset (web tools only) is explicitly skipped.
+- **Settings are live for execution**: a plugin-scope dispatcher resolves the
+  latest volatile settings/profile for every call, so saving the form affects
+  subsequent calls in existing and new sessions.
+- `bashDescription` gained 0.3's file-sandbox wording, and its guidance combines
+  the official exit-code reminder with the Windows compatibility notice;
+  `tool:bash:windows` is no longer a separate manual section. The pwsh prompt
+  shadow now carries the official retirement notice.
+
+### DSH 0.3 contracts
+
+- **Optional execution `description`**: the model schema still requires
+  `description` before `command`, but execute/replay accepts its omission (as
+  official `defineTool` does in 0.3.0-rc.4). Empty/blank descriptions still
+  fail; missing `command` is the only execution-required violation.
+- **Argument validation order**: unadvertised `sandbox_permissions` /
+  `justification` are now `ToolArgsError`/`INVALID_ARGS` before pairing,
+  approval, or cwd setup, with the current official message. Enum checks remain
+  for advertised fields; presenter replay is soft-validated and returns
+  `undefined` for invalid logged args.
+- **Escalation semantics**: a request for the current or a weaker mode keeps
+  the effective mode without prompting (including in `strict` compatibility);
+  only strictly wider modes ask for approval. Unknown targets report
+  `unsupported sandbox escalation from "<effective>" to "<requested>"`.
+- **Executor budgets**: foreground/background calls call the mounted
+  `ctx.shell.resolve()` for `timeoutMs` and `stdoutMaxBytes` (falling back to
+  the old 120 s / 600 s cap when unavailable) instead of ignoring deployment
+  shell configuration; spawn still uses `ctx.subprocess` directly.
+- **Job exitCode**: completed job outcomes carry
+  `exitCode: proc.exitCode ?? 0` and `detail: exit code: N`, aligning with DSH
+  0.3 `JobView.exitCode` and the job activity UI.
+- **Local-only host safety**: bash intentionally omits `host:'bound'`; a call
+  targeting a remote execution host fails safely with `HOST_UNSUPPORTED` and
+  never runs on the local machine (documented limitation; not implemented
+  remote routing).
+
+### Client and packaging
+
+- **React 19**: devDependencies now include `react`/`react-dom` `^19.3.1`,
+  `@types/react ~19.3.2`, `@types/react-dom ~19.3`; React and JSX runtime stay
+  external to the bundle. New `tests/client-react19.test.mjs` renders the
+  registered row through the real React 19 + `react-dom/server`.
+- **Client dependency lifecycle**: `export const inject` is now
+  `['slots','locale','configForms']` (the official client-plugin pattern). The
+  duplicated eager `ctx.inject(['configForms'])` watch that tore down and
+  reinstalled the row on initial apply was removed; provider replacement is
+  handled by Cordis restarting the plugin and disposing its effects. Dead
+  `webUiSettings` / `settingsScope` binder paths were removed.
+- **Document-relative API**: browser `fetch` calls use `api/dsh-gitbash/...`
+  (like official client RPC); Host routes remain absolute `/api/...`, so
+  subpath/custom carriers resolve under the DSH mount.
+- **Theme tokens**: select/option/input text uses the current public
+  `--dsw-alias-label-primary` (old `--dsw-alias-brand-text` is no longer in
+  `cordis_inspect Theme.listTokens`); all five current tokens are checked by
+  `compatcheck`.
+- Settings copy now says changes apply to subsequent tool calls.
+- Manifest: version `0.3.0`, `engines.dsh: ^0.3.0-rc.4`,
+  `engines.node: ^24.22.3 || >=26.13.1`, `@deepseek-ai/schemastery ~3.20.1`,
+  build target `node24`. Official DSH/Schemastery/React 19 packages are dev
+  dependencies only for real-contract tests; the runtime dependency is still
+  only schemastery.
+- **compatcheck** now parses `^`/`>=` ranges against the deployed DSH CLI
+  manifest, checks Node engine and schemastery parity, recursively scans every
+  `lib/*.js` chunk (fixing shared-chunk false negatives), drops obsolete
+  `JOB_BACKGROUND_DISABLED` / old register signature assertions, and adds
+  0.3 messages plus current theme tokens: 13 deployed-check groups.
+
+### Verification
+
+- **150/150** `node:test` tests, **14** `selftest` checks, `tsc --noEmit` clean
+  under DSH Desktop's bundled Node **v24.22.3**; `compatcheck --require` passes
+  on runtime `0.3.0-rc.4` with 13 groups and manifest checks.
+- **Isolated real DSH 0.3.0-rc.4 smoke** (`.tmp/dsh-home`, profile
+  `gitbash-audit`, `link:` install; desktop profile untouched): `/state` 200
+  with Git `MINGW64` and 7 candidates; real `bash.execute` through the host
+  produced `LIVE030_BASH` / `MSYSTEM=MINGW64` / POSIX cwd with compat note;
+  a background job (`exit 3`) settled `completed` with `exitCode: 3`; a 200 ms
+  prompt promoted and later settled with `exitCode: 0`; model request
+  `request/header` contained `bash` and no `pwsh`, and system prompt contained
+  the new guidance without PowerShell text. A real `chat` preset probe reported
+  `preset=chat`, no bash, and no bash guidance.
+- **Real headless Chromium (v158, CDP)** rendered DSH 0.3.0's new Settings modal
+  and General section: plugin title, Shell, Compatibility, red warning,
+  Advanced & diagnostics, current version `0.3.0-rc.4`, zero console/page
+  errors; screenshot `docs/images/settings-row-0.3.0.png`.
+- Docs: README/README.zh, DESIGN (§4/§7/§12.7), SMOKE, AGENTS §0/§6 and docs
+  index updated to the new baseline and behavior.
+
+### Not covered
+
+- The model provider returned HTTP 402 quota errors for both tested providers
+  after the request was assembled; no assistant text turn is claimed. Tool
+  execution was verified through a temporary real-DSH probe plugin.
+- Not re-run live on 0.3.0: MSYS2 profile calls, subagent live flow,
+  read-only/approval/strict UI, light/dark toggle, open native select screenshot,
+  and remote execution host routing (local-only by design; expected safe
+  rejection, untested live).
+- The DSH Windows restricted-token experiment was not repeated on 0.3.0; the
+  sandbox compatibility rationale remains the historical OS-level evidence and
+  explicit product decision.
+- The machine's system Node remains v24.21.0 (below the new engine floor);
+  pnpm prints an engine warning. All Node-version-sensitive gates were run via
+  DSH's bundled v24.22.3 runtime instead.
+
 ## 0.2.8 — 2026-11-14
 
 Full audit release. Three independent read-only audits (host contracts,

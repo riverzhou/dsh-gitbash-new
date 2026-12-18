@@ -1,8 +1,8 @@
 /**
- * Packaging contract for DSH 0.2.2.
+ * Packaging contract for DSH 0.3.0.
  *
- * 0.2.2 added the `dsh.bundle.platforms` manifest field (host admission before
- * the bundle patch is read) and raised the workspace Node floor to 24.9. These
+ * 0.3.0 keeps the `dsh.bundle.platforms` admission gate, requires Node
+ * 24.22.3+ (or 26.13.1+) and ships React 19 in the Web module table. These
  * tests pin the fields a DSH upgrade can invalidate silently: a wrong or absent
  * platform list publishes a bundle DSH will refuse to load on Windows, and a
  * floor below the installed runtime hides an incompatibility until boot.
@@ -40,7 +40,7 @@ test('web client half and npm entry points are declared', () => {
 
 test('release identity and shipped files are pinned', () => {
   assert.equal(manifest.name, '@riverzh/dsh-gitbash')
-  assert.equal(manifest.version, '0.2.8')
+  assert.equal(manifest.version, '0.3.0')
   assert.equal(manifest.license, 'GPL-3.0-only')
   assert.equal(manifest.publishConfig?.access, 'public')
   for (const required of [
@@ -51,13 +51,21 @@ test('release identity and shipped files are pinned', () => {
   }
 })
 
-test('dsh floor is the 0.2.2-rc.3 baseline and parseable by compatcheck', () => {
-  assert.equal(manifest.engines.dsh, '>=0.2.2-rc.3')
-  // compatcheck derives its floor from this same field.
+test('dsh range targets the 0.3.0-rc.4 baseline and is parseable by compatcheck', () => {
+  assert.equal(manifest.engines.dsh, '^0.3.0-rc.4')
+  // compatcheck derives its tested lower bound from this same field.
   const script = readFileSync(join(root, 'scripts/compatcheck.mjs'), 'utf8')
   assert.equal(script.includes("pluginManifest.engines?.dsh"), true)
 })
 
-test('node floor follows the DSH 0.2.2 workspace requirement', () => {
-  assert.equal(manifest.engines.node, '>=24.9.0')
+test('node range follows the DSH 0.3.0 workspace requirement', () => {
+  assert.equal(manifest.engines.node, '^24.22.3 || >=26.13.1')
+})
+
+test('client toolchain and shared schemastery track the running DSH', () => {
+  assert.equal(manifest.dependencies['@deepseek-ai/schemastery'], '~3.20.1')
+  assert.equal(manifest.devDependencies.react, '^19.3.1')
+  assert.equal(manifest.devDependencies['react-dom'], '^19.3.1')
+  assert.equal(manifest.devDependencies['@types/react'], '~19.3.2')
+  assert.equal(manifest.devDependencies['@types/react-dom'], '~19.3.0')
 })

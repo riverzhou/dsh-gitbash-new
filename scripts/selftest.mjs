@@ -14,15 +14,16 @@ import {
   discoverBash,
   parseBashVersion,
   parseExitStatus,
+  processOutcome,
   readSettings,
   renderResult,
   validateEscalationArgs,
 } from '../lib/index.js'
 
 const failures = []
-function check(name, fn) {
+async function check(name, fn) {
   try {
-    fn()
+    await fn()
     console.log(`ok   ${name}`)
   } catch (error) {
     failures.push({ name, error })
@@ -107,6 +108,10 @@ await check('bash tool shape', () => {
   assert.equal(tool.name, 'bash')
   assert.equal(tool.parameters.type, 'object')
   assert.deepEqual(tool.parameters.required, ['description', 'command'])
+  assert.equal(tool.guidance.section, 'tool:bash')
+  assert.equal(tool.guidance.order, 'TOOL_BASH')
+  assert.equal(tool.guidance.text.includes('Check the [exit code: N] marker'), true)
+  assert.equal(tool.guidance.retirement, 'The bash tool is no longer available. Its guidance no longer applies.')
   assert.ok(Array.isArray(tool.output.schema.oneOf))
   assert.equal(typeof tool.output.presentationMeta, 'function')
   assert.equal(typeof tool.presentCall, 'function')
@@ -133,9 +138,11 @@ await check('argument violations carry ToolArgsError identity', async () => {
   await assert.rejects(tool.execute({}, exec), error => {
     assert.equal(error.name, 'ToolArgsError')
     assert.equal(error.code, 'INVALID_ARGS')
-    assert.equal(error.message, 'invalid arguments: missing required property "description"; missing required property "command"')
+    assert.equal(error.message, 'invalid arguments: missing required property "command"')
     return true
   })
+  // The model schema still requires description, but execution accepts its omission (DSH 0.3).
+  await assert.rejects(tool.execute({ command: 'x' }, exec), error => error.name === 'BashSpawnError')
   await assert.rejects(tool.execute({
     command: 'x', description: 'y', sandbox_permissions: 'read-only', justification: 'why',
   }, exec), error => {
@@ -160,6 +167,13 @@ await check('the null exit marker is the official one', () => {
   })
   assert.equal(text, '(no output)\n[timed out after 1ms]\n[exit code: null]')
   assert.equal(parseExitStatus(text).exitCode, null)
+})
+
+await check('job outcomes carry exitCode', () => {
+  const outcome = processOutcome({
+    status: 'completed', exitCode: 7, signal: null, startupFailure: undefined, failure: undefined,
+  })
+  assert.deepEqual(outcome, { status: 'completed', detail: 'exit code: 7', exitCode: 7 })
 })
 
 if (failures.length > 0) {

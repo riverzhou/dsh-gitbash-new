@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { createBashTool } from '../lib/index.js'
+import { createBashTool, processOutcome } from '../lib/index.js'
 import { createFakeSubprocess } from './helpers/fake-subprocess.mjs'
 
 const profile = {
@@ -81,6 +81,50 @@ test('workspace-write + compat auto runs unconfined and labels it', async () => 
   assert.equal(rendered.includes('outside the DSH file sandbox'), true)
   assert.equal(tool.output.presentationMeta({}, value).cwd, process.cwd())
   assert.equal(subprocess.calls[0].argv[0], 'C:\\Git\\bin\\bash.exe')
+})
+
+test('execution accepts an omitted description while the model schema still requires it', async () => {
+  const tool = createBashTool(runtime())
+  const value = await tool.execute({ command: 'echo hidden description' }, execution())
+  assert.equal(value.kind, 'foreground')
+  assert.deepEqual(tool.presentCall({ command: 'echo hidden description' }), {
+    card: 'terminal', title: 'echo hidden description',
+  })
+  const result = tool.presentResult({ command: 'echo hidden description' }, {
+    content: [{ type: 'text', text: 'ok\n' }],
+    isError: false,
+  })
+  assert.deepEqual(result, { card: 'terminal', output: 'ok\n', exitCode: 0 })
+  assert.deepEqual(tool.parameters.required, ['description', 'command'])
+})
+
+test('presenters soft-validate logged arguments and fall back to generic rendering', () => {
+  const tool = createBashTool(runtime())
+  assert.equal(tool.presentCall({ description: 'missing command' }), undefined)
+  assert.equal(tool.presentCall({ command: 42 }), undefined)
+  const content = [{ type: 'text', text: 'ok\n' }]
+  assert.equal(tool.presentResult(undefined, { content, isError: false }), undefined)
+  assert.equal(tool.presentResult({ command: 'x', timeoutMs: 'soon' }, { content, isError: false }), undefined)
+})
+
+test('foreground execution uses the mounted shell executor resolved timeout and output budget', async () => {
+  const requests = []
+  const subprocess = createFakeSubprocess({ stdout: 'limited\n' })
+  const shell = {
+    sandboxMode: 'workspace-write',
+    resolve(request) {
+      requests.push(request)
+      return { timeoutMs: 4242, stdoutMaxBytes: 1234 }
+    },
+  }
+  const tool = createBashTool(runtime({ subprocess, shell }))
+  const value = await tool.execute({ command: 'echo limited' }, execution())
+  assert.equal(value.kind, 'foreground')
+  assert.equal(value.timeoutMs, 4242)
+  assert.equal(requests.length, 1)
+  assert.equal(requests[0].onExpiry, 'kill')
+  assert.equal(subprocess.calls[0].stdio.stdout.maxBytes, 1234)
+  assert.equal(subprocess.calls[0].stdio.stderr.maxBytes, 1234)
 })
 
 test('read-only refuses instead of widening', async () => {
@@ -287,7 +331,7 @@ test('a missing sandbox policy service also fails closed', async () => {
 
 test('presentResult recognizes a background result from the tool value alone', () => {
   const tool = createBashTool(runtime())
-  const result = tool.presentResult(undefined, {
+  const result = tool.presentResult({ command: 'sleep 5' }, {
     content: [{ type: 'text', text: 'started background job bash-abc' }],
     value: { kind: 'background', jobId: 'bash-abc', cwd: String.raw`C:\work` },
     isError: false,
@@ -297,7 +341,7 @@ test('presentResult recognizes a background result from the tool value alone', (
 
 test('presentResult recognizes a background result from its acknowledgement text', () => {
   const tool = createBashTool(runtime())
-  const result = tool.presentResult(undefined, {
+  const result = tool.presentResult({ command: 'sleep 5' }, {
     content: [{ type: 'text', text: 'started background job bash-abc\n[compat: bash runs outside the DSH file sandbox (session mode workspace-write)]' }],
     isError: false,
   })
@@ -322,7 +366,7 @@ test('argument violations carry the official ToolArgsError identity and prefix',
   await assert.rejects(tool.execute({}, execution()), error => {
     assert.equal(error.name, 'ToolArgsError')
     assert.equal(error.code, 'INVALID_ARGS')
-    assert.equal(error.message, 'invalid arguments: missing required property "description"; missing required property "command"')
+    assert.equal(error.message, 'invalid arguments: missing required property "command"')
     return true
   })
   await assert.rejects(tool.execute({ command: 'x', description: '   ' }, execution()), error => {
@@ -354,19 +398,23 @@ test('a forced background call without a job runtime reports ToolContextUnavaila
   })
 })
 
-test('sandbox_permissions without an escalation-capable composition reports SANDBOX_ESCALATION_UNAVAILABLE', async () => {
+test('unadvertised escalation arguments are a ToolArgsError (DSH 0.3)', async () => {
   const tool = createBashTool(runtime({ shell: undefined }))
-  await assert.rejects(
-    tool.execute({
-      command: 'x', description: 'y',
-      sandbox_permissions: 'danger-full-access', justification: 'needs it',
-    }, execution()),
-    error => {
-      assert.equal(error.name, 'SandboxEscalationError')
-      assert.equal(error.code, 'SANDBOX_ESCALATION_UNAVAILABLE')
+  for (const args of [
+    { command: 'x', description: 'y', sandbox_permissions: 'danger-full-access', justification: 'needs it' },
+    { command: 'x', description: 'y', sandbox_permissions: 'danger-full-access' },
+    { command: 'x', description: 'y', justification: 'why' },
+  ]) {
+    await assert.rejects(tool.execute(args, execution()), error => {
+      assert.equal(error.name, 'ToolArgsError')
+      assert.equal(error.code, 'INVALID_ARGS')
+      assert.equal(
+        error.message,
+        'invalid arguments: sandbox_permissions and justification are not available in this composition (no sandboxing executor to escalate)',
+      )
       return true
-    },
-  )
+    })
+  }
 })
 
 test('a job spawn failure rethrows the original error instead of a generic detail', async () => {
@@ -441,15 +489,27 @@ test('a cancelled approval whose call signal aborted rethrows the cancellation',
   )
 })
 
-test('repeating the effective mode needs no escalation surface', async () => {
-  const subprocess = createFakeSubprocess({ stdout: 'same\n' })
-  // No ctx.shell means the composition advertises no escalation targets; the
-  // official tool still accepts `sandbox_permissions` equal to the effective
-  // mode without a justification.
-  const tool = createBashTool(runtime({ subprocess, shell: undefined }))
-  const value = await tool.execute({
-    command: 'echo same', description: 'same mode', sandbox_permissions: 'workspace-write',
-  }, execution())
-  assert.equal(value.kind, 'foreground')
-  assert.equal(value.stdout.text, 'same\n')
+test('without an escalation surface even the effective mode field is unadvertised', async () => {
+  const tool = createBashTool(runtime({ shell: undefined }))
+  await assert.rejects(
+    tool.execute({
+      command: 'echo same', description: 'same mode', sandbox_permissions: 'workspace-write',
+    }, execution()),
+    error => error.name === 'ToolArgsError' && error.code === 'INVALID_ARGS',
+  )
+})
+
+test('settled jobs carry the official exitCode field', () => {
+  assert.deepEqual(
+    processOutcome({ status: 'completed', exitCode: 3, signal: null, startupFailure: undefined, failure: undefined }),
+    { status: 'completed', detail: 'exit code: 3', exitCode: 3 },
+  )
+  assert.deepEqual(
+    processOutcome({ status: 'completed', exitCode: null, signal: null, startupFailure: undefined, failure: undefined }),
+    { status: 'completed', detail: 'exit code: 0', exitCode: 0 },
+  )
+  assert.deepEqual(
+    processOutcome({ status: 'killed', exitCode: null, signal: 'SIGTERM', startupFailure: undefined, failure: undefined }),
+    { status: 'killed', detail: 'signal: SIGTERM' },
+  )
 })

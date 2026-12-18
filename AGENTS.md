@@ -6,7 +6,7 @@
 
 ---
 
-## 0. 当前状态（2026-11-14 实测）
+## 0. 当前状态（2026-12-18 实测）
 
 | 项 | 实测值 |
 |---|---|
@@ -15,20 +15,23 @@
 | 文件 | 插件源码 + 构建产物 `lib/` + 文档/测试/脚本（见 §3） |
 | 源码 / 技术栈 | TypeScript（host ESM + client bundle）+ esbuild；`lib/` 已构建并入库 |
 | 项目定位 | ✅ **已确定并实现**（见 §1；设计见 `docs/DESIGN.md`） |
-| 版本 / 许可 | `0.2.8` / `GPL-3.0-only` |
-| 验证 | `pnpm test` 136/136；`pnpm selftest` 13/13；`pnpm compatcheck --require` 通过（运行时 `0.2.2-rc.3`，floor `>=0.2.2-rc.3`，12 组部署产物）；DSH 0.2.2-rc.3 真机：settings route + 真实 light/dark 设置行 + 40 工具目录（仅 bash，无 pwsh）+ MSYS2 bash/compat + 后台 + promote + `invalid arguments:` 错误文本；历史证据（`docs/SMOKE.md`）：rc.1 的 31/31 场景 + 15/15 设置行 UI + 13/13 手动路径 UI + 0.2.6 read-only/审批/大输出/job kill/恶意环境清除；strict 拒绝实测 |
+| 版本 / 许可 | `0.3.0` / `GPL-3.0-only` |
+| 验证 | `pnpm test` 150/150（含真实 DSH ToolsService 限制契约与 React 19 渲染）；`pnpm selftest` 14/14；`pnpm compatcheck --require` 通过（运行时 `0.3.0-rc.4`，range `^0.3.0-rc.4`，13 组部署产物 + manifest/Node/schemastery 核对）；DSH 0.3.0-rc.4 隔离真机：真实 Git Bash（MINGW64）/compat、退出码 3 后台 job 的 `exitCode`、200ms promote、模型请求头含 bash 无 pwsh、system prompt guidance、真实 Chromium 设置行；模型 provider 402 配额，助手文本回合未完成；历史 0.2.x 证据见 `docs/SMOKE.md` |
 | 平台 | Windows 10（19045）/ Git for Windows 2.56（bash 5.3.15）/ MSYS2 5.3.20（UCRT64） |
-| 运行时 | Node v24.21.0；DSH 桌面运行时 `0.2.2-rc.3` |
+| 运行时 | 系统 Node v24.21.0（低于新 DSH 下限，仅 pnpm 包装）；DSH 自带运行时 Node v24.22.3；DSH 桌面运行时 `0.3.0-rc.4` |
 | 已知硬约束 | Git Bash/MSYS2 无法在 DSH Windows ACL 沙箱内启动；兼容模式策略见 §1 与 README |
 
 **构建/测试命令**：`pnpm install` → `pnpm build` → `pnpm check` → `pnpm test` → `pnpm selftest` → `pnpm compatcheck`。
+Node 引擎核验也可用 DSH 自带运行时：
+`ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" node_modules/typescript/bin/tsc --noEmit`
+以及用同一可执行文件运行 `build.mjs` / `--test tests/*.test.mjs`。
 `src/` 改动后必须重新 `pnpm build`；`lib/` 是 `dsh plugin add link:` 实际加载的产物。
 
 **仓库名与项目目标一致。** `dsh-gitbash-new` 是「DSH 的 Git Bash 支持」的新仓库；相邻仓库（如 `D:\GitHub\dsh-tweaks`、`D:\GitHub\dsh-searxng`）只能作为调研参考，**不得整段复制**当作本仓库的设计。
 
 ### 0.1 `/init` 不是 DSH 内置命令（实测）
 
-- DSH `0.2.1-rc.2` 的实测与 `0.2.2-rc.3` 源码核对都表明：`/init` 不是 DSH 内置命令（源码中没有该命令的注册），会被当作**普通消息**送到模型。
+- DSH `0.2.1-rc.2` 的实测与当前 `0.3.0-rc.4` 源码核对都表明：`/init` 不是 DSH 内置命令（源码中没有该命令的注册），会被当作**普通消息**送到模型。
 - 在本工作区，所有者用 `/init` 表达：**初始化或维护本仓库的 AGENTS.md**。
 - 因此接到 `/init` 时：
   1. 先核对仓库现状与本文档；
@@ -44,8 +47,8 @@
 | 一句话目标 | 在 Windows 上给 DSH 一个**完整可用的 bash 终端环境**：用 **Git for Windows 或 MSYS2**（可选）取代默认 pwsh，同时保留 DSH 官方终端工具的全部行为（cwd / 后台任务 / 超时转后台 / 沙箱与提权 / 终端卡片 / PTC）。 |
 | 交付物 | 一个可安装的 DSH 双面插件：host 半区（Git/MSYS2 profile 发现与校验、bash 工具、沙箱兼容、设置路由）+ client 半区（设置页、自动发现、MSYS2 环境选择、状态与诊断）；配套测试、中英 README、CHANGELOG、设计/冒烟文档。 |
 | 明确不做的事 | 不改 DSH 源码/安装文件；不自动选 WSL 的 bash；不引入自定义 preset；不接管 `ctx.shell`（pwsh 保留）；Linux/macOS 上不注册任何行为。 |
-| 技术栈 | TypeScript（host ESM + client bundle）、esbuild、官方 `ctx` 服务契约（结构性窄化，不 import 官方包）；Node `>=24.9.0`。 |
-| 最低 DSH | **0.2.2-rc.3**（以 0.2.2-rc.3 的源码与桌面运行时为基线；用特性探测读取 0.2.x 服务）。 |
+| 技术栈 | TypeScript（host ESM + client bundle）、esbuild、React 19 页面种子、官方 `ctx` 服务契约（结构性窄化，不 import 官方包）；Node `^24.22.3 || >=26.13.1`。 |
+| 最低 DSH | **0.3.0-rc.4**，声明为 `^0.3.0-rc.4`（以 0.3.0-rc.4 的源码与桌面运行时为基线；用特性探测读取服务）。 |
 | 「怎么算做完」 | ① 新会话的模型工具目录里**只有 `bash`、没有 `pwsh`**，且 bash 命令能真实执行（真机已验证）；② **安全决策如实落地**：`workspace-write` 下 bash 以完全访问运行并在结果/设置页显式标注，`read-only` 拒绝，文件工具仍受官方沙箱（真机已验证 workspace-write；read-only/strict 由单元测试覆盖）；③ `workdir` / 后台任务 / 超时转后台 / 沙箱提权 / 终端卡片与官方 tool-bash 逐项对齐（单测 + 真机 tool call/meta.cwd）；④ 设置页能自动发现、校验、持久化 **Git 与 MSYS2** profile；⑤ 单元/集成测试与真机冒烟全绿；⑥ 安装/卸载/升级路径有文档。 |
 
 > **验收口径**：上面的 ①~⑥ 每条都要有可复现的检验步骤；无法检验的条目不算完成。
@@ -77,7 +80,7 @@
 
 ## 3. 目录约定
 
-当前（2026-11-14，已实现）：
+当前（2026-12-18，已实现）：
 
 ```text
 dsh-gitbash-new/
@@ -95,7 +98,7 @@ dsh-gitbash-new/
 │   ├── index.ts           # host 入口：apply / Config / 路由 / 替换 / 纯逻辑导出
 │   ├── shared/protocol.ts # host/client 共用 wire 常量与类型
 │   ├── host/
-│   │   ├── types.ts       # DSH 0.2.2 契约的结构性窄化（不 import 官方包）
+│   │   ├── types.ts       # DSH 0.3.0-rc.4 契约的结构性窄化（不 import 官方包）
 │   │   ├── settings.ts    # schemastery Config（volatile）
 │   │   ├── discover.ts    # Git/MSYS2/Cygwin profile 发现、WSL 排除、校验
 │   │   ├── env.ts         # MSYSTEM/PATH 隔离、POSIX↔Windows、workdir
@@ -105,11 +108,11 @@ dsh-gitbash-new/
 │   │   ├── jobs.ts        # job sources / outcomes / cancel
 │   │   ├── render.ts      # 结果文本、标记、截断、compat note
 │   │   ├── bash-tool.ts   # 工具定义（JSON Schema 参数/输出、execute、presenter）
-│   │   ├── replace.ts     # agent/created：restrict + register + prompt shadow
+│   │   ├── replace.ts     # 插件作用域 global bash + guidance；agent/created 的 pwsh restrict/shadow
 │   │   ├── routes.ts      # /api/dsh-gitbash/{state,discover,validate}
 │   │   └── diag.ts        # %TEMP%\dsh-gitbash.log
 │   └── client/
-│       ├── index.ts       # settings.general.item 注册 + configForms 解析
+│       ├── index.ts       # settings.general.item 注册 + configForms.whileServed
 │       ├── row.tsx        # 设置行 UI
 │       ├── store.ts       # config form + /api 状态
 │       ├── api.ts         # 同源 fetch
@@ -117,7 +120,7 @@ dsh-gitbash-new/
 │       └── types.ts       # 客户端契约窄化
 ├── tests/
 │   ├── helpers/           # fake / real subprocess
-│   └── *.test.mjs         # 136 个 node:test 用例（含真实 Git/MSYS2 集成与 client 生命周期）
+│   └── *.test.mjs         # 150 个 node:test 用例（含真实 Git/MSYS2、官方 ToolsService 契约、React 19）
 ├── scripts/
 │   ├── selftest.mjs       # 纯逻辑自测
 │   └── compatcheck.mjs    # 对 app.asar 里的官方产物做契约字符串核对
@@ -177,12 +180,14 @@ dsh-gitbash-new/
 
 ## 6. 实现契约与坑（真机验证）
 
-1. **替换挂载点**：`agent/created`（serial + awaited）。在 `agent.ctx` 里
-   `tools.restrict({ deny: ['pwsh'] })` → `tools.register(bashTool)` →
-   `systemPrompt.section({ name:'tool:pwsh', text:'' })` → `tool:bash` / `tool:bash:windows`。
-   事件名写错不会报错、只是不触发。子代理在自己的 scope 里也会跑一遍监听器：
-   父层已继承 bash/prompt，子代理要么无害地再注册一层，要么沿用继承结果；
-   **不要**依赖「restrict 失败跳过子代理」这种不存在的保证。
+1. **替换挂载点（0.3.0）**：`bash` 只在插件作用域注册一次，带
+   `guidance: { section:'tool:bash', order:'TOOL_BASH', text:..., retirement:... }`，
+   由 `tools.register` 负责按解析可见性渲染/退休提示。`agent/created`（serial +
+   awaited）的监听器只对 `agent.ctx` 执行 `tools.restrict({ deny:['pwsh'] })` 并注册
+   作用域内空的 `tool:pwsh` section（带退休文案）。**绝不能在 `agent.ctx` 再注册一份
+   `bash`**：0.3.0 的 `tools.restrict` 只过滤 inherited tools，agent 自己层的注册会
+   绕过 preset/父层/子代理 allow/deny。事件名写错不会报错、只是不触发；子代理也会
+   跑监听器，重复 restrict/shadow 是幂等的。
 2. **工具 schema**：`parameters` 与 `output.schema` 都是**标准 JSON Schema**
    （`required` 是对象节点上的数组）。不能用 `defineTool` 的叶子 `required: true` DSL——
    真机曾报 `Invalid schema for function 'bash'`。
@@ -198,11 +203,16 @@ dsh-gitbash-new/
 7. **启动失败检测**：`bash.exe` 可能以 exit 0 结束且无输出（MSYS2 fatal）；
    检测 `*** fatal error -` / `couldn't create signal pipe` 并改判失败。
 8. **升级**：DSH 升级后跑 `pnpm compatcheck`；裸字符串（事件名、标记、meta.cwd、
-   `tool:bash`）在测试里断言，避免“裸字符串等于没测”。
+   `tool:bash`）在测试里断言，避免“裸字符串等于没测”。compatcheck 读取官方包
+   **全部 `lib/*.js` chunk**（共享 chunk 不再漏报），并核对 `engines.dsh` 范围、
+   `engines.node` 与 `@deepseek-ai/schemastery` 是否与部署的 DSH CLI manifest 一致。
 9. **设置**：entry Config + `.volatile()`；namespace = entry id `dsh-gitbash`；
    `configForms.get(entryId)`；不要读 0.2.1 起已删除的 `snapshot.mode`。
-10. **JS/TS**：host 是 Node ESM、client 是经典 CJS 工厂；client 只允许 require
-    react / react/jsx-runtime 等页面种子模块；client 入口必须声明 `inject`。
+10. **JS/TS**：host 是 Node ESM（target node24）、client 是经典 CJS 工厂；client 只允许
+    require react / react/jsx-runtime 等页面种子模块；client 入口必须声明
+    `inject: ['slots','locale','configForms']`。React 19 是当前页面种子：dev 依赖
+    `react`/`react-dom` `^19.3.1`、`@types/react` `~19.3.2`、`@types/react-dom`
+    `~19.3.0`；启动测试必须用真实 React 19/JSX runtime（`tests/client-react19.test.mjs`）。
 11. **Git 的 `bin\bash.exe` 是 launcher**：会按安装自带的 UCRT64 重置 `MSYSTEM`/PATH，
     覆盖我们传入的 `MINGW64`。`profileFromPath` 必须归一化到 `usr\bin\bash.exe`；
     真机曾因此让 Git 会话显示 `MSYSTEM=UCRT64`。
@@ -214,23 +224,27 @@ dsh-gitbash-new/
     变成 `D:/...`。`composeEnv` 必须用 `PWD: undefined` / `OLDPWD: undefined`
     tombstone 删除继承值；真机 MSYS2 会话曾出现 `PWD=D:/GitHub/...`。
 14. **原生 select 主题**：Windows 原生弹层不继承透明背景；`select` 与每个
-    `<option>` 必须同时用 `--dsw-alias-bg-layer-2` / `--dsw-alias-brand-text`
-    上色（fallback `Canvas`/`CanvasText`），否则深色主题会白底白字。浅色/深色
-    真机截图见 `docs/SMOKE.md`。
-15. **0.2.2 的 promote 文本**：官方 `renderPromoted` 去掉了 “The command keeps
+    `<option>` 必须同时用 `--dsw-alias-bg-layer-2` / `--dsw-alias-label-primary`
+    上色（fallback `Canvas`/`CanvasText`），否则深色主题会白底白字。当前可公开列出的
+    token 由 `cordis_inspect Theme.listTokens` 验证；旧 `--dsw-alias-brand-text`
+    已不在当前列表，不能只依赖 CSS 里仍存在的内部别名。2026-12-18 真机截图见
+    `docs/SMOKE.md`。
+15. **promote 文本**：官方 `renderPromoted` 去掉了 “The command keeps
     running…” 交接句，只留 `[still running after <t>ms; moved to background job <id>]`；
     交接说明归 `tool:jobs` prompt section。本插件逐字对齐；compat 提示仍在标记之前。
-16. **bundle 平台声明**：0.2.2 在 profile 装载前校验
+16. **bundle 平台声明**：DSH 在 profile 装载前校验
     `package.json.dsh.bundle.platforms`（省略 = 全平台）。本插件声明 `["win32"]`，
     `cordis.patch.yml` 的 `process.platform !== 'win32'` 是第二道闸；非 Windows
     上 bundle 根本不会进入 patch 读取阶段。
-17. **提权文案的 8 语言**：0.2.2 的 `escalationDisplayReason` 提供
+17. **提权文案的 8 语言**：当前 `escalationDisplayReason` 提供
     en/zh/ja/es/fr/de/ru/pt。本插件的 `escalationDisplayReason` 必须与官方逐字一致
     （`tests/escalation.test.mjs` 断言），否则非中英界面会掉回英文。
-18. **compatcheck 的版本下限**：脚本从本包 `engines.dsh` 推导 floor（当前
-    `>=0.2.2-rc.3`），读取部署的 `dsh/package.json`，低于 floor 直接失败；不要
-    在脚本里另写一份版本号。它还必须核对 `dsh-tool-pwsh` 的 `name: "pwsh"` 与
-    `tool:pwsh`——替换目标漂移时不能只因为 bash 契约还在就放行。
+18. **compatcheck 的版本范围**：脚本从本包 `engines.dsh` 推导 range/floor（当前
+    `^0.3.0-rc.4`），读取部署的 `dsh/node_modules/@deepseek-ai/dsh/package.json`，
+    不满足范围直接失败；不要在脚本里另写一份版本号。还要核对部署 manifest 的
+    Node 引擎与 schemastery 版本；核对 `dsh-tool-pwsh` 的 `name: "pwsh"`、
+    `tool:pwsh`——替换目标漂移时不能只因为 bash 契约还在就放行。当前是 13 组部署
+    契约 + manifest 检查。
 19. **替换前置能力**：`ctx.subprocess.spawn` 或 `ctx.sandboxPolicy.resolve`
     缺失时不替换，保留 preset 的 `pwsh`；设置行显示缺失能力。bash 在沙箱外启动，
     policy 服务是会话模式的唯一来源，不能为了“有 bash”而放宽 fail-closed。
@@ -249,8 +263,8 @@ dsh-gitbash-new/
     DSH 进程里的凭据/令牌交给它；真机 Git 5.3.15 与 MSYS2 5.3.20 空环境均可。
 25. **`workdir` 拒绝盘符相对路径**：`C:foo` / `C:` 不是会话 cwd 相对路径，
     也不是绝对路径；`resolveWorkdir` 直接报错，避免按宿主 C: 盘 cwd 解析。
-26. **Presenter 兜底**：0.2.2 的 `ToolResult` 只有 `content/isError/meta`，
-    外部 bridge 可能拿不到 `value`。`presentResult` 必须同时从 `value.kind`
+26. **Presenter 兜底**：0.3.0 的 `ToolResult` 只有 `content/isError/meta`（本地投影
+    为兼容保留可选 `value`），外部 bridge 可能拿不到 `value`。`presentResult` 必须同时从 `value.kind`
     和 promote 标记文本识别 promoted，并从 `value.kind`/参数识别 background，
     否则会把运行中的 job 画成 exit 0 的终端卡片。
 27. **手动路径写入要原子复位 `msystem`**：路径可能切换 Git/MSYS2 家族；
@@ -269,16 +283,20 @@ dsh-gitbash-new/
 30. **MSYS2 环境 bin 路径推断（0.2.6）**：手填 `<root>\<env>\bin\bash.exe` 时，
     `msystem=auto` 必须采用路径所属环境；显式 `msystem` 不匹配必须拒绝。否则
     UCRT64 二进制会带着 MINGW64 的 `MSYSTEM`/PATH 运行。
-31. **客户端 `whileServed` 契约（0.2.6）**：回调必须返回 `slots.inject/register`
-    的 disposer；设置行要能随 namespace 消失而注销、再出现时重新挂载。
+31. **客户端 `whileServed` 契约（0.2.6；0.3 简化）**：回调必须返回
+    `slots.inject/register` 的 disposer；namespace 消失时注销、再出现时重新挂载。
     `seatRow` 返回 release，`seat`/`whileServed` 用 `ctx.effect` 持有。
+    客户端把 `configForms` 列为硬 `inject`（与官方 client 插件一致）：provider
+    被替换时 Cordis 重启本插件，旧的 watch/row effect 随之释放，新的 `apply`
+    绑定新 provider；不要额外无条件 `ctx.inject(['configForms'])` 再装一遍 watch
+    （旧 0.2.8 路径会立刻拆除再重建已挂载行）。
 32. **刷新必须清空候选（0.2.6）**：`/state` 返回空 `candidates` 时，客户端要清空
     旧列表；保留旧值会让已卸载的 Git/MSYS2 继续出现在 Shell 下拉里。
 33. **Provider 失败不是裸 killed（0.2.6）**：`BashExecution.failure` 暴露 spawn
     之后的 provider 错误，`processOutcome` 必须映射为 `failed`；presenter 还要
     从 `value.kind`、promote 标记文本（允许 DSH spill footer 跟随）与 background
     确认文本兜底。
-34. **0.2.2-rc.3 的错误身份（0.2.7 同步，0.2.8 校正）**：rc.3 把 shell 失败改成
+34. **错误身份（0.2.7/0.2.8 同步；0.3.0 文案更新）**：DSH 把 shell 失败改成
     HarnessError 子类并在 `tool/result` 记录 `error.name/code`：参数违规是
     `ToolArgsError`（`INVALID_ARGS`，消息前缀 `invalid arguments: `；校验消息为
     `missing required property "<key>"` / `"<key>" must be a string|number|boolean`），
@@ -290,9 +308,15 @@ dsh-gitbash-new/
     DSH **只记录 message，不记录 `error.info`**；`src/host/errors.ts` 镜像的
     `name`/`code` 只用于诊断、单测和未来兼容，不是 `tool/result` 的可见字段。
     本插件没有 `enableRunInBackground` 配置，因此不会产生官方的
-    `JOB_BACKGROUND_DISABLED`。这些字符串属于 model experience，不得随意改写；
-    `sandbox_permissions` 的 enum 必须自己校验（官方 defineTool 才校验）；
-    tool-bash 的参数 `required` 顺序是 `["description","command"]`。
+    `JOB_BACKGROUND_DISABLED`。这些字符串属于 model experience，不得随意改写。
+    DSH 0.3 的规则：`description` 在模型 schema 仍 required（参数 `required` 顺序
+    `["description","command"]`），但 execute/replay 的 defineTool 校验允许省略；仅
+    `command` 是执行必填。没有 sandboxing executor 时，未 advertise 的
+    `sandbox_permissions`/`justification` 在任何 pairing 检查之前返回
+    `ToolArgsError`（`invalid arguments: sandbox_permissions and justification are not available in this composition (no sandboxing executor to escalate)`）。
+    已 advertise 时 enum 自己校验；当前模式或更弱模式是 no-op（不请求审批），只有
+    严格更宽才审批；未知/非法目标消息为
+    `unsupported sandbox escalation from "<effective>" to "<requested>"`。
 35. **0.2.2-rc.3 的失败保真（0.2.7）**：`processJob` 必须保存 prepare 阶段的
     原始 error 并暴露 `failure()`；前台 job 在进程未发布时 rethrow 原 error，
     不能再包成 `new Error(view.detail)`。`workingDirectory.ensure` 与
@@ -313,19 +337,48 @@ dsh-gitbash-new/
     `[killed by signal: X]` 与 `[exit code: N|null]`；旧 `[exit status unavailable]`
     会让卡片显示假的 exit 0。`parseExitStatus` 保留旧标记作为 replay 兼容，
     但 presenter 对 null 不传 `exitCode`。
-38. **插件卸载要撤掉替换（0.2.8）**：`tools.register/restrict` 与 prompt section
-    的 disposer 同时登记在 `agent.ctx` 和 plugin host ctx（用 `once()` 包一层，
-    双 scope 释放安全）。否则 live profile 禁用/升级插件后，已存在的 agent
-    仍保留可执行的无沙箱 `bash`。
-39. **客户端生命周期与请求竞态（0.2.8）**：设置行主路径必须走
+38. **插件卸载要撤掉替换（0.2.8；0.3.0 适配 global）**：`registerGlobalBash`
+    的插件 scope `tools.register` disposer 与每个 agent 的
+    `restrict`/prompt-section disposer（用 `once()` 包一层，agent/host 双 scope
+    释放安全）都必须随插件卸载释放。否则 live profile 禁用/升级插件后，已存在的
+    agent 仍保留无沙箱 `bash` 或仍隐藏 `pwsh`。
+39. **客户端生命周期与请求竞态（0.2.8；0.3.0 适配）**：设置行主路径必须走
     `configForms.whileServed([namespace], register)`：namespace 消失时释放
-    slot、回来时重新 seat，不能只 `get()` 后立刻注册。`configForms` 可能被
-    HMR/profile reload 替换：通过 scoped `ctx.inject` 重装 watch，`seatRow`
-    比较 scope，旧 row 必须先释放；不要用布尔 latch 阻止重装。`store` 用单调
+    slot、回来时重新 seat，不能只 `get()` 后立刻注册。`configForms` 的 provider
+    替换由 Cordis 的硬依赖 `inject` 重启插件处理（旧 watch/row 必须随
+    `ctx.effect` 释放）；`store` 用单调
     request token 丢弃过期 `/state`、`/validate`、`/discover` 响应；保存要使
     在途 Test 失效；`errorOwner` 防止被动 `/state` 刷新（成功或失败）清掉
     保存/测试错误；`problem` 出现时清掉旧成功 notice；`scopeStatus !== 'ready'`
     时禁用控件。Draft Test 必须用 `msystem: 'auto'`（与 Apply 一致），saved
     comparison 要大小写/分隔符归一化。`/api` 的 `ok !== true`、空 body、
     数组/对象形状和可选字符串字段都要报错，不能让 row 崩；`/discover` 用
-    更长的 60s 超时。
+    更长的 60s 超时。客户端 `fetch` 使用去掉前导 `/` 的 document-relative 路径
+    （`api/dsh-gitbash/...`），Host 路由仍注册绝对 `/api/...`；这样挂在子路径/
+    自定义 carrier 下不会打到 origin 根。`configForms.whileServed` 回调签名当前
+    接收 `served` Set，`getSnapshot`/`mutate` 返回契约保持。
+
+40. **0.3.0 工具 scope 与 Chat（2026-12-18 实测）**：`bash` 必须注册在插件/全局
+    scope。agent 自身新注册的工具不受该 scope/祖先 `tools.restrict` 过滤；
+    `tests/contract-0.3.0.test.mjs` 用真实 `ToolsService` 验证“先 restrict deny bash，
+    再注册插件工具”仍隐藏 bash 且 guidance 为空；父/preset 限制经过
+    `replaceTerminalTool` 后仍然生效。内置 `chat` preset 通过
+    `agent.ctx.get('agentPresets').composedPreset(...)` 跳过（其 native root
+    通过 allow 只暴露 Web 工具，不能强行塞 bash）。`agent/created` 之外，插件
+    apply 还要幂等扫描 `ctx.get('agents')?.list()` 补装已存在 agent。全局工具
+    每次 execute 重新读取 volatile 设置与 profile，因此更改从下一次调用生效。
+41. **0.3.0 预算与 job 字段**：执行前调用已挂载 `ctx.shell.resolve(...)` 获取
+    `timeoutMs`/`stdoutMaxBytes`（作为显式 budget 传给 `ctx.subprocess.spawn`），
+    不因 pwsh-sandbox 是执行器就调用它的 `execute`；无 `resolve` 时退回插件默认
+    `clampTimeout`。`processOutcome` 的 completed 分支必须带 `exitCode`
+    （`proc.exitCode ?? 0`）和 `detail: exit code: N`，与 `JobView.exitCode` 对齐；
+    killed/failed 不伪造 exitCode。
+42. **0.3.0 remote execution host 限制**：本插件工具定义故意不声明
+    `host: 'bound'`，只支持本地 Windows；`exec.host` 非空时由 DSH pipeline 以
+    `HOST_UNSUPPORTED` 安全拒绝，不能在本机偷偷执行远端命令。若未来要支持远端
+    必须另设路由/安全设计，不能只加一个 host 字段。
+43. **0.3.0 client 打包与 API**：`dsh.client.platform` 仍为 `web`；classic CJS factory
+    仍是合法格式，React 19/JSX runtime 必须 external（不能打包副本）；`dsh.client.inject`
+    仍可省略，但 Cordis 的 entry `inject` 已包含 `configForms`。`dsh.client.inject`
+    与代码 `export const inject` 是两回事。`compatcheck` 的主题 token 检查使用
+    当前可公开列出的 `--dsw-alias-label-primary` 等 5 个 token。

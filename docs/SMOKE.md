@@ -1,4 +1,4 @@
-# 真机冒烟记录 — 2026-10-18（0.2.1-rc.2）/ 2026-11-06（0.2.2-rc.1；0.2.4/0.2.5/0.2.6 审计回归）/ 2026-11-14（0.2.2-rc.3 同步复验）
+# 真机冒烟记录 — 2026-10-18（0.2.1-rc.2）/ 2026-11-06（0.2.2-rc.1；0.2.4/0.2.5/0.2.6 审计回归）/ 2026-11-14（0.2.2-rc.3 同步复验）/ 2026-12-18（DSH 0.3.0-rc.4 同步）
 
 > 目标：在**真实的 DSH** 里验证插件加载、设置路由、per-agent 替换、
 > 模型工具目录、bash 执行与 `meta.cwd`。不是单元测试的替代品；可复跑。
@@ -679,3 +679,119 @@ floor `0.2.2-rc.3`，12 组 bundle）。
   最小步骤，但 31/31、15/15、13/13 的历史计数是人工记录，不能从仓库一键重放。
 - 测试服务/Chrome 已在复验后关闭，测试 profile 的 theme 已恢复 `light`，
   桌面 profile 未改动。
+
+---
+
+## 0.3.0-rc.4 同步复验（2026-12-18）
+
+> 目的：DSH 与桌面安装升级到 `0.3.0-rc.4` 后，复验本仓库 `0.3.0` 的
+> plugin-scope global bash + tool-owned guidance、per-agent `pwsh` 限制、
+> 0.3 参数/预算/job/focus 契约、React 19 client 与设置行。全部隔离在
+> `.tmp/dsh-home`，不碰桌面 profile。
+
+### 环境
+
+| 项 | 值 |
+|---|---|
+| DSH | `0.3.0-rc.4`（Desktop 自带 CLI：`ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" "$DSH_INSTALL_DIR/lib/bin.js"`） |
+| 运行时 Node | DSH 自带 `v24.22.3`（类型检查/构建/测试用它）；系统 `v24.21.0` 只用于 pnpm 包装（低于新 `engines.node`, 单独记录） |
+| 插件 | 仓库当前构建 `0.3.0`；隔离 `DSH_HOME=.tmp/dsh-home`，profile `gitbash-audit` 由默认 web 模板创建，`dsh plugin --profile gitbash-audit add link:D:/GitHub/dsh-gitbash-new` |
+| 服务 | `http://127.0.0.1:56147`（独立端口，`--no-open`）；`--patch .tmp/probe.patch.yml` 仅用于临时 probe 行，不入库 |
+| 浏览器 | 系统 Chrome `158.0.8127.108`，`--headless=new --remote-debugging-port=56148`，隔离 user-data-dir |
+| 模型 | `deepseek-account`/`deepseek-flash`；仅用于请求组装，服务端返回 402 配额（见下） |
+
+### 结果
+
+**1. 门禁（使用 DSH Node v24.22.3）**
+
+```text
+ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" node_modules/typescript/bin/tsc --noEmit   ✅
+ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" build.mjs                               ✅
+ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" --test tests/*.test.mjs                  150/150 ✅
+ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" scripts/selftest.mjs                     selftest ok（14 项）✅
+node scripts/compatcheck.mjs --require                                               13 组 ✅（另核对 engines/Node/schemastery）
+```
+
+`pnpm install` 由系统 Node v24.21.0 运行时会打印 unsupported engine 警告（新下限是
+`^24.22.3 || >=26.13.1`，系统 Node 尚未升级）；所有 Node 语义门禁已用 DSH 自带
+v24.22.3 重跑。`pnpm test` 的 pretest 仍由系统 Node 执行构建，语法目标 `node24`，但
+发布证据以 v24.22.3 的直接调用为准。
+
+**2. 隔离 profile / 路由 / 发现**
+
+`/api/dsh-gitbash/state` 返回 200，`effective.id = git|c:\program files\git|MINGW64`，
+7 个候选（Git + 6 个 MSYS2 环境），`capability = {supported:true, shellSandboxMode:"workspace-write", backgroundJobs:true, bashAvailable:true}`。
+DSH CLI 成功用 `link:` 加载工作区；临时 `--patch` probe 处于独立
+`@local/dsh-gitbash-smoke-probe` 包，避免 client-modules 同名包冲突。
+
+**3. 工具目录 / system prompt / 请求 header**
+
+- 通过真实 DSH `/api/session/create` 创建 `standard` 会话（隔离 profile 需要先完成
+  一次性预览提示，由 CDP 点“继续”）。
+- 临时 probe 在真实 `agent/created` 后调用 `ctx.tools.getAll(agent)`：31 个工具，
+  `hasBash:true`、`hasPwsh:false`；`ctx.tools.get('bash', agent).parameters.required = ["description","command"]`。
+- 同一 probe 再创建一个内置 `chat` preset 会话：`preset: "chat"`、`hasBash: false`、
+  `hasPwsh: false`、`guidanceHasExit: false`，证明监听器没有向该 Web-only preset
+  强塞 bash/guidance（该 probe 时点 `getAll` 为空，未据此断言 Web 工具列表）。
+- systemPrompt `assemble({scope:agent})` 的 `tool:bash` 有 `Check the [exit code: N] marker`
+  与 Windows compat 提示；错误消息中保守确认不含 PowerShell 文案。
+- 在发送 prompt 后从会话事件读取 `request/header`：工具列表 34 项，含 `bash`、
+  **不含 `pwsh`**；`system/message` 含更新后的 guidance / compat 文案、无
+  `Non-zero exits are reported`（pwsh 文案）、无 `tool:bash:windows` 手工重复段。
+- 模型 provider 返回 402（`QUOTA`/`ACCOUNT_QUOTA`），`assistant/attempt` 只有
+  error finish，没有 assistant 文本；因此本轮**未完成**模型往返的助手文本。请求
+  组装、工具校验与 header 已真实产生。
+
+**4. 真实 bash 执行（临时 probe 直接走真实 host `ctx.tools.get` + tool.execute）**
+
+```text
+bash { command: "echo LIVE030_BASH; echo MSYSTEM=$MSYSTEM; pwd" }（无 description）
+→ stdout: LIVE030_BASH\nMSYSTEM=MINGW64\n/d/GitHub/dsh-gitbash-new\n
+  exitCode:0, timedOut:false, aborted:false, cwd:D:\GitHub\dsh-gitbash-new
+  sandbox:{mode:'danger-full-access', denied:false}; compat:true, sessionMode:'workspace-write'
+```
+
+这条同时验证了：`description` 执行时可省略、`ctx.shell.resolve` 的 timeout/output
+预算调用不破坏真实启动、Git `usr\bin\bash.exe` 路径与 `MSYSTEM=MINGW64`、compat 标注。
+
+**5. 后台 job 与 promote（同一真实 DSH `ctx.jobs`）**
+
+```text
+bash { command: "echo LIVE030_BG; exit 3", run_in_background:true }
+→ value.kind = background, jobId = bash-f1646f312a174a0c
+  after wait: status=completed, detail="exit code: 3", exitCode=3
+  job_output chunk text="LIVE030_BG\n"
+
+bash { command:"echo LIVE030_PROMO_BEFORE; sleep 1; echo LIVE030_PROMO_AFTER", timeoutMs:200 }
+→ value.kind = promoted, timeoutMs=200, output="LIVE030_PROMO_BEFORE\n"
+  after wait: status=completed, detail="exit code: 0", exitCode=0
+```
+
+这证明 `JobOutcome.exitCode` 已落地到真实 0.3.0 `JobView`，可让 UI 区分
+completed+exit 3 与 completed+exit 0；promote 文本仍含 compat 行在 marker 前。
+
+**6. 设置行（真实 headless Chrome + CDP，登录 token → cookie）**
+
+DSH 0.3.0 的设置入口在账号菜单（“设置”）→“通用设置”；headless Chrome 经 DOM
+点击完成首次预览提示后导航。真实渲染文本含：
+
+- `终端工具（Git Bash / MSYS2）`
+- `Git for Windows` 徽章、`Shell` / `自动（推荐）` / `刷新`
+- `兼容` / `兼容模式（推荐）` / `严格模式`
+- `⚠ 兼容模式：workspace-write 下 bash 不受文件沙箱；read-only 拒绝…`
+- `高级与诊断`
+- `当前版本：0.3.0-rc.4`
+
+CDP 的 `Runtime.exceptionThrown` / 错误 console / log error 均为 0；截图：
+`docs/images/settings-row-0.3.0.png`（设置 modal 深色主题，已滚动到插件行，无账号信息）。
+本轮没有重做 light 主题版与原生下拉展开截图；0.2.x 历史图保留。
+
+**7. 未覆盖 / 限制**
+
+- 模型 assistant 文本回合：provider 402 配额；请求组装和真实工具执行已分别验证，
+  不等于助手回复成功。
+- 0.3.0 上未重跑：MSYS2 UCRT64 真机调用、子智能体真机、read-only 拒绝/审批 UI、
+  strict UI 点击、light/dark 切换、原生下拉展开截图、远端 execution host（插件
+  设计为本地 Windows，若启用远端 host 期望被 `HOST_UNSUPPORTED` 拒绝，未实测）。
+- 测试服务、headless Chrome 与临时隔离 `.tmp` 数据在收尾后清理；临时复制的
+  `.tmp/dsh-home/.credentials.yaml` 不在仓库，已删除。

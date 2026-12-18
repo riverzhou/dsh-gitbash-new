@@ -22,8 +22,6 @@ import {
 import { clampTimeout, createBashExecution, type BashExecution } from './executor.ts'
 import { processJob, processOutcome, processSources, ringDelta } from './jobs.ts'
 import {
-  sandboxEscalationError,
-  SANDBOX_ESCALATION_UNAVAILABLE,
   toolArgsError,
   toolContextUnavailableError,
 } from './errors.ts'
@@ -81,7 +79,8 @@ export interface BashToolRuntime {
 /** Parsed tool arguments. */
 interface BashArgs {
   command: string
-  description: string
+  /** The model schema requires this label, but execution accepts its omission (DSH 0.3.0). */
+  description?: string
   timeoutMs?: number
   workdir?: string
   run_in_background?: boolean
@@ -105,17 +104,41 @@ function toolAborted(): Error {
   return error
 }
 
+/** Which optional argument groups the model schema advertises in this composition. */
+interface AdvertisedArgs {
+  readonly background: boolean
+  readonly escalation: boolean
+}
+
+/**
+ * Reject arguments the schema does not advertise before escalation pairing,
+ * approval, or working-directory setup (DSH 0.3.0's `ToolArgsError` model).
+ */
+function rejectUnadvertisedArgs(args: BashArgs, advertised: AdvertisedArgs): void {
+  if (!advertised.escalation) {
+    const justification = args.justification
+    const blankJustification = typeof justification === 'string' && justification.trim() === ''
+    if (args.sandbox_permissions !== undefined
+      || (justification !== undefined && !blankJustification)) {
+      throw toolArgsError([
+        'sandbox_permissions and justification are not available in this composition (no sandboxing executor to escalate)',
+      ])
+    }
+  }
+}
+
 /** Validate everything the parameter schema cannot express. */
-function validateBashArgs(args: BashArgs, effectiveMode: SandboxMode | undefined): void {
+function validateBashArgs(args: BashArgs, effectiveMode: SandboxMode | undefined, advertised: AdvertisedArgs): void {
   if (args.command.trim().length === 0) {
     throw toolArgsError(['invalid command: expected a non-empty string'])
   }
-  if (args.description.trim().length === 0) {
+  if (args.description?.trim().length === 0) {
     throw toolArgsError(['invalid description: expected a non-empty string'])
   }
   if (args.timeoutMs !== undefined && (!Number.isFinite(args.timeoutMs) || args.timeoutMs <= 0)) {
     throw toolArgsError([`invalid timeoutMs: expected a positive number, got ${JSON.stringify(args.timeoutMs)}`])
   }
+  rejectUnadvertisedArgs(args, advertised)
   // The official rule: repeating the call's effective mode needs no pairing.
   if (args.sandbox_permissions !== undefined && args.sandbox_permissions === effectiveMode) return
   const justification = args.sandbox_permissions === undefined && args.justification?.trim() === ''
@@ -144,14 +167,14 @@ function readString(raw: Record<string, unknown>, key: string, violations: strin
  * `defineTool` normally validates the author's parameter DSL before `execute`;
  * this tool returns raw JSON Schema instead, so it reproduces the same
  * `ToolArgsError` violations (and their schema-walk order) itself. That keeps
- * the model-facing text identical to the official `bash` tool on rc.3.
+ * the model-facing text identical to the official `bash` tool on DSH 0.3.
  */
-function parseArgs(raw: Record<string, unknown>, escalationTargets: readonly SandboxMode[]): BashArgs {
+function parseArgs(raw: Record<string, unknown>, advertised: AdvertisedArgs): BashArgs {
   const violations: string[] = []
-  // Required checks come before property type checks in the dispatcher walk.
-  for (const key of ['description', 'command'] as const) {
-    if (raw[key] === undefined) violations.push(`missing required property "${key}"`)
-  }
+  // `description` is required in the model-facing schema, but defineTool's
+  // execution/replay schema accepts its omission (DSH 0.3.0). Only `command`
+  // is required before a tool body runs.
+  if (raw.command === undefined) violations.push('missing required property "command"')
   const values: Record<string, unknown> = {}
   for (const key of ARGUMENT_ORDER) {
     const value = raw[key]
@@ -163,34 +186,51 @@ function parseArgs(raw: Record<string, unknown>, escalationTargets: readonly San
   if (timeout !== undefined && typeof timeout !== 'number') violations.push('"timeoutMs" must be a number')
   const workdir = readString(values, 'workdir', violations)
   const background = values.run_in_background
-  if (background !== undefined && typeof background !== 'boolean') {
+  if (advertised.background && background !== undefined && typeof background !== 'boolean') {
     violations.push('"run_in_background" must be a boolean')
   }
-  const sandboxPermissions = readString(values, 'sandbox_permissions', violations)
-  // The official schema's enum is enforced by defineTool; this raw-schema tool
-  // must enforce it itself when the composition advertises the field.
-  if (sandboxPermissions !== undefined && escalationTargets.length > 0
-    && !escalationTargets.includes(sandboxPermissions as SandboxMode)) {
-    violations.push(`"sandbox_permissions" must be one of ${JSON.stringify([...escalationTargets])}`)
+  let sandboxPermissions: string | undefined
+  let justification: string | undefined
+  if (advertised.escalation) {
+    sandboxPermissions = readString(values, 'sandbox_permissions', violations)
+    // The official schema's enum is enforced by defineTool; this raw-schema tool
+    // must enforce it itself when the composition advertises the field.
+    if (sandboxPermissions !== undefined && !ESCALATION_TARGETS.includes(sandboxPermissions as SandboxMode)) {
+      violations.push(`"sandbox_permissions" must be one of ${JSON.stringify([...ESCALATION_TARGETS])}`)
+    }
+    justification = readString(values, 'justification', violations)
+  } else {
+    // Unadvertised fields reach execute unchanged through the open parameter
+    // schema. Keep them for the body's ToolArgsError, without validating a
+    // type/enum the schema never advertised.
+    if (values.sandbox_permissions !== undefined) sandboxPermissions = values.sandbox_permissions as string
+    if (values.justification !== undefined) justification = values.justification as string
   }
-  const justification = readString(values, 'justification', violations)
   if (violations.length > 0) throw toolArgsError(violations)
   return {
     command: command as string,
-    description: description as string,
+    ...description !== undefined ? { description } : {},
     ...timeout !== undefined ? { timeoutMs: timeout as number } : {},
     ...workdir !== undefined ? { workdir } : {},
-    ...background !== undefined ? { run_in_background: background as boolean } : {},
+    ...background === true ? { run_in_background: true } : {},
     ...sandboxPermissions !== undefined ? { sandbox_permissions: sandboxPermissions } : {},
     ...justification !== undefined ? { justification } : {},
   }
 }
 
+/** The Windows compatibility policy shared by the static tool description and guidance. */
+export const WINDOWS_COMPAT_GUIDANCE = 'On Windows, compatibility mode `auto` runs bash outside the DSH file sandbox when the session mode is workspace-write, because the MSYS2 runtime cannot start under the Windows restricted token; strict compatibility allows bash only under danger-full-access. Treat paths outside the workspace as read-only unless the user explicitly asks otherwise.'
+
+/** The official bash-tool retirement notice paired with our tool-owned guidance. */
+export const TOOL_BASH_RETIREMENT = 'The bash tool is no longer available. Its guidance no longer applies.'
+
+/** The official bash exit-code guidance shared by our tool-owned prompt section. */
+export const TOOL_BASH_TEXT = 'Check the [exit code: N] marker on every bash result; investigate failures before moving on.'
+
 /** The model-facing description, adapted to the features actually available. */
-function bashDescription(runtime: BashToolRuntime, background: boolean, promote: boolean, escalation: boolean): string {
-  const profile = runtime.profile
+function bashDescription(background: boolean, promote: boolean, escalation: boolean): string {
   const features: string[] = [
-    `Execute a bash command (\`bash -c\`) through ${profile.label} on Windows and return its stdout/stderr.`,
+    'Execute a bash command (`bash -c`) through Git Bash or MSYS2 on Windows and return its stdout/stderr.',
     'Each call runs in a fresh shell; pass `workdir` instead of using `cd`.',
     'Use POSIX paths (`/c/...`, `/d/...`) and `$VAR`; do not use PowerShell syntax or `C:\\` backslash paths.',
     'Managed `$DSH_*` variables expose current harness environment facts.',
@@ -198,6 +238,8 @@ function bashDescription(runtime: BashToolRuntime, background: boolean, promote:
     'Provide `description` before `command` in the arguments.',
     'Before any delete or move, verify that the resolved absolute target path is the intended one; never run it against a computed path you have not checked.',
     'An unset variable expands to an empty string, so guard variables in such paths with `${VAR:?}`.',
+    WINDOWS_COMPAT_GUIDANCE,
+    'In compatibility mode `auto`, a trailing `[compat: ...]` line is a deployment notice, not command output.',
   ]
   if (background) {
     features.push('Use `run_in_background` for long-running work; collect with job_output and stop with job_kill.')
@@ -207,11 +249,6 @@ function bashDescription(runtime: BashToolRuntime, background: boolean, promote:
   }
   if (escalation) {
     features.push('If the session policy blocks this command, retry once with `sandbox_permissions` (the narrowest wider mode) plus a one-sentence `justification`; the user is asked for approval.')
-  }
-  if (runtime.compat === 'auto') {
-    features.push('This deployment runs bash outside the DSH file sandbox when the session mode is workspace-write, because the MSYS2 runtime cannot start under the Windows restricted token. A trailing `[compat: ...]` line is a deployment notice, not command output. Treat paths outside the workspace as read-only unless the user explicitly asks otherwise.')
-  } else {
-    features.push('This deployment allows bash only under danger-full-access; under read-only/workspace-write the call is refused instead of silently widening permissions.')
   }
   return features.join(' ')
 }
@@ -342,42 +379,70 @@ function bashOutputSchema(): unknown {
   }
 }
 
+/**
+ * Soft validation for replay-only presenters, mirroring `defineTool`'s
+ * execution schema (command required, description optional, optional fields
+ * checked only when advertised). Invalid logged arguments fall back to the
+ * generic presenter instead of throwing or drawing a fabricated card.
+ */
+function presentationRecord(args: unknown, advertised: AdvertisedArgs): Record<string, unknown> | undefined {
+  if (typeof args !== 'object' || args === null || Array.isArray(args)) return undefined
+  const record = args as Record<string, unknown>
+  if (typeof record.command !== 'string') return undefined
+  if (record.description !== undefined && typeof record.description !== 'string') return undefined
+  if (record.timeoutMs !== undefined && typeof record.timeoutMs !== 'number') return undefined
+  if (record.workdir !== undefined && typeof record.workdir !== 'string') return undefined
+  if (advertised.background && record.run_in_background !== undefined && typeof record.run_in_background !== 'boolean') {
+    return undefined
+  }
+  if (advertised.escalation) {
+    if (record.sandbox_permissions !== undefined
+      && (typeof record.sandbox_permissions !== 'string'
+        || !ESCALATION_TARGETS.includes(record.sandbox_permissions as SandboxMode))) {
+      return undefined
+    }
+    if (record.justification !== undefined && typeof record.justification !== 'string') return undefined
+  }
+  return record
+}
+
 /** Present a call to external UI bridges. The Web UI derives its own card. */
-function presentCall(args: unknown): ToolCallViewLike {
-  const record = typeof args === 'object' && args !== null ? args as Record<string, unknown> : {}
-  const command = typeof record.command === 'string' ? record.command : ''
-  const description = typeof record.description === 'string' ? record.description : ''
+function presentCall(args: unknown, advertised: AdvertisedArgs): ToolCallViewLike | undefined {
+  const record = presentationRecord(args, advertised)
+  if (record === undefined) return undefined
+  const command = record.command as string
   if (record.run_in_background === true) {
     const view: GenericCallViewLike = {
       card: 'generic',
       title: command,
       kind: 'execute',
       rawInput: command,
-      content: [{ type: 'text', text: description }],
+      ...typeof record.description === 'string' ? { content: [{ type: 'text', text: record.description }] } : {},
     }
     return view
   }
   const view: TerminalCallViewLike = {
     card: 'terminal',
     title: command,
-    description,
+    ...typeof record.description === 'string' ? { description: record.description } : {},
     ...typeof record.workdir === 'string' ? { cwd: record.workdir } : {},
   }
   return view
 }
 
 /** Present a completed result to external UI bridges. */
-function presentResult(args: unknown, result: ToolResultLike): ToolResultViewLike | undefined {
+function presentResult(args: unknown, result: ToolResultLike, advertised: AdvertisedArgs): ToolResultViewLike | undefined {
   const block = result.content.length === 1 ? result.content[0] : undefined
   if (block === undefined || block.type !== 'text') return undefined
   const raw = block.text
-  const record = typeof args === 'object' && args !== null ? args as Record<string, unknown> : {}
+  const record = presentationRecord(args, advertised)
+  if (record === undefined) return undefined
   const kind = (result.value as { kind?: unknown } | undefined)?.kind
   const isBackground = record.run_in_background === true
     || kind === 'background'
     || /^started background job [^\n]+(?:\n|$)/.test(raw)
   const isPromoted = kind === 'promoted'
-    // DSH 0.2.2's ToolResult carries `content`/`isError`/`meta`, not the tool
+    // DSH 0.3's ToolResult carries `content`/`isError`/`meta`, not the tool
     // value, so an external bridge may not receive `value`. Recognize the
     // promoted marker as a fallback; otherwise a running job would be shown as
     // a terminal card with a bogus exit-0 pill.
@@ -418,9 +483,13 @@ export function createBashTool(runtime: BashToolRuntime): ToolDefinitionLike {
   const escalationModes: readonly SandboxMode[] = shellMode !== undefined && runtime.sandboxPolicy !== undefined
     ? ESCALATION_TARGETS
     : []
-  const description = bashDescription(runtime, backgroundEnabled, promote, escalationModes.length > 0)
+  const description = bashDescription(backgroundEnabled, promote, escalationModes.length > 0)
   const parameters = bashParameters(backgroundEnabled, promote, escalationModes)
   const outputSchema = bashOutputSchema()
+  const advertised: AdvertisedArgs = {
+    background: backgroundEnabled,
+    escalation: escalationModes.length > 0,
+  }
 
   const resolvePolicy = (exec: ToolExecutionLike): SandboxPolicyLike => {
     if (runtime.sandboxPolicy === undefined) {
@@ -447,7 +516,7 @@ export function createBashTool(runtime: BashToolRuntime): ToolDefinitionLike {
         cwd = await runtime.workingDirectory.ensure(exec.agent, exec.signal)
       } catch (error) {
         if (exec.signal.aborted || (error instanceof Error && error.name === 'AbortError')) throw toolAborted()
-        // DSH 0.2.2-rc.3 reports WORKING_DIRECTORY_* failures instead of
+        // DSH reports WORKING_DIRECTORY_* failures instead of
         // silently returning the recorded directory. Falling back here would
         // run the command in a directory the session no longer has, so the
         // call fails exactly like the official bash tool.
@@ -458,13 +527,49 @@ export function createBashTool(runtime: BashToolRuntime): ToolDefinitionLike {
     return cwd ?? process.cwd()
   }
 
+  /**
+   * Follow the official executor's resolved timeout/output budget. `pwsh-sandbox`
+   * (the mounted Windows `ctx.shell`) supplies the deployment configuration even
+   * though this plugin intentionally spawns Git Bash/MSYS2 itself.
+   */
+  const resolveLimits = (
+    args: BashArgs,
+    cwd: string,
+    jobBacked: boolean,
+  ): { timeoutMs: number; stdoutMaxBytes?: number } => {
+    if (runtime.shell !== undefined && typeof runtime.shell.resolve === 'function') {
+      const spec = runtime.shell.resolve({
+        command: args.command,
+        workdir: cwd,
+        ...args.timeoutMs !== undefined ? { timeoutMs: args.timeoutMs } : {},
+        onExpiry: jobBacked ? 'none' : 'kill',
+      })
+      if (typeof spec.timeoutMs === 'number' && Number.isFinite(spec.timeoutMs) && spec.timeoutMs > 0) {
+        return {
+          timeoutMs: spec.timeoutMs,
+          ...typeof spec.stdoutMaxBytes === 'number' && Number.isFinite(spec.stdoutMaxBytes) && spec.stdoutMaxBytes > 0
+            ? { stdoutMaxBytes: spec.stdoutMaxBytes }
+            : {},
+        }
+      }
+    }
+    return { timeoutMs: clampTimeout(args.timeoutMs) }
+  }
+
   const collectDshEnv = (exec: ToolExecutionLike): Record<string, string> => {
     // A ShellEnvError for an invalid contribution must fail the call: the DSH
     // environment facts the model relies on would otherwise be missing.
     return runtime.shellEnv?.collect(exec) ?? {}
   }
 
-  const startJob = (args: BashArgs, exec: ToolExecutionLike, env: NodeJS.ProcessEnv, cwd: string, timeoutMs: number): StartedJob => {
+  const startJob = (
+    args: BashArgs,
+    exec: ToolExecutionLike,
+    env: NodeJS.ProcessEnv,
+    cwd: string,
+    timeoutMs: number,
+    stdoutMaxBytes: number | undefined,
+  ): StartedJob => {
     const registry = runtime.jobs
     if (registry === undefined) {
       throw toolContextUnavailableError('background jobs unavailable: load @deepseek-ai/dsh-jobs and @deepseek-ai/dsh-tool-jobs')
@@ -489,6 +594,7 @@ export function createBashTool(runtime: BashToolRuntime): ToolDefinitionLike {
               onExpiry: 'none',
               timeoutMs,
               signal,
+              ...stdoutMaxBytes !== undefined ? { stdoutMaxBytes } : {},
             })
             return process
           },
@@ -621,6 +727,12 @@ export function createBashTool(runtime: BashToolRuntime): ToolDefinitionLike {
     name: 'bash',
     description,
     parameters,
+    guidance: {
+      section: 'tool:bash',
+      order: 'TOOL_BASH',
+      text: `${TOOL_BASH_TEXT} ${WINDOWS_COMPAT_GUIDANCE}`,
+      retirement: TOOL_BASH_RETIREMENT,
+    },
     output: {
       schema: outputSchema,
       render(_args: unknown, value: unknown): readonly ContentBlockLike[] {
@@ -639,14 +751,14 @@ export function createBashTool(runtime: BashToolRuntime): ToolDefinitionLike {
       },
     },
     async execute(rawArgs: Record<string, unknown>, exec: ToolExecutionLike): Promise<BashValue> {
-      const args = parseArgs(rawArgs, escalationModes)
+      const args = parseArgs(rawArgs, advertised)
       const standingPolicy = resolvePolicy(exec)
       const standingMode: SandboxMode = standingPolicy.mode
-      validateBashArgs(args, standingMode)
+      validateBashArgs(args, standingMode, advertised)
       // Strict compatibility cannot honor a workspace-write grant. Intercept
-      // only a genuine escalation from read-only with the field advertised;
-      // a narrowing request keeps the official SandboxEscalationError, and a
-      // same-mode request reaches the ordinary strict refusal below.
+      // only a genuine escalation from read-only with the field advertised; a
+      // same-mode request reaches the ordinary strict refusal below, and a
+      // weaker target is the official no-op in approveEscalation.
       if (runtime.compat === 'strict' && standingMode === 'read-only'
         && escalationModes.length > 0 && args.sandbox_permissions === 'workspace-write') {
         throw new Error(
@@ -660,12 +772,6 @@ export function createBashTool(runtime: BashToolRuntime): ToolDefinitionLike {
       // the official tool: repeating the effective mode needs no escalation
       // surface, and a lone `sandbox_permissions` is a pairing error.
       if (args.sandbox_permissions !== undefined && args.justification !== undefined) {
-        if (escalationModes.length === 0) {
-          throw sandboxEscalationError(
-            'sandbox_permissions is not available in this composition (no sandboxing executor to escalate)',
-            SANDBOX_ESCALATION_UNAVAILABLE,
-          )
-        }
         approvedMode = await approveEscalation(
           {
             requestedMode: args.sandbox_permissions,
@@ -705,7 +811,10 @@ export function createBashTool(runtime: BashToolRuntime): ToolDefinitionLike {
       }
       const cwd = resolveWorkdir(args.workdir, await resolveCwd(exec))
       const env = composeEnv(runtime.profile, process.env, collectDshEnv(exec), runtime.foreignRoots ?? [])
-      const timeoutMs = clampTimeout(args.timeoutMs)
+      const jobBacked = args.run_in_background === true || (promote && runtime.jobs !== undefined)
+      const limits = resolveLimits(args, cwd, jobBacked)
+      const timeoutMs = limits.timeoutMs
+      const stdoutMaxBytes = limits.stdoutMaxBytes
       const sandbox: SandboxInfoLike = { mode: 'danger-full-access', denied: false }
 
       if (args.run_in_background === true) {
@@ -716,7 +825,7 @@ export function createBashTool(runtime: BashToolRuntime): ToolDefinitionLike {
           throw toolContextUnavailableError('background jobs unavailable: load @deepseek-ai/dsh-jobs and @deepseek-ai/dsh-tool-jobs')
         }
         if (exec.signal.aborted) throw toolAborted()
-        const attached = startJob(args, exec, env, cwd, timeoutMs)
+        const attached = startJob(args, exec, env, cwd, timeoutMs, stdoutMaxBytes)
         const value: BackgroundValue = {
           kind: 'background',
           jobId: attached.id,
@@ -729,7 +838,7 @@ export function createBashTool(runtime: BashToolRuntime): ToolDefinitionLike {
       if (promote && runtime.jobs !== undefined) {
         let attached: StartedJob | undefined
         try {
-          attached = startJob(args, exec, env, cwd, timeoutMs)
+          attached = startJob(args, exec, env, cwd, timeoutMs, stdoutMaxBytes)
         } catch (error) {
           runtime.warn?.(`bash: job registration refused, running in the foreground with the timeout kill instead: ${String(error)}`)
         }
@@ -745,6 +854,7 @@ export function createBashTool(runtime: BashToolRuntime): ToolDefinitionLike {
         onExpiry: 'kill',
         timeoutMs,
         signal: exec.signal,
+        ...stdoutMaxBytes !== undefined ? { stdoutMaxBytes } : {},
       })
       const result = await execution.result()
       if (result.aborted) throw toolAborted()
@@ -754,8 +864,12 @@ export function createBashTool(runtime: BashToolRuntime): ToolDefinitionLike {
         ...compat ? { compat: true, ...sessionMode !== undefined ? { sessionMode } : {} } : {},
       }
     },
-    presentCall,
-    presentResult,
+    presentCall(args: unknown) {
+      return presentCall(args, advertised)
+    },
+    presentResult(args: unknown, result: ToolResultLike) {
+      return presentResult(args, result, advertised)
+    },
   }
 }
 

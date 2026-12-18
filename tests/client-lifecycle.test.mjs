@@ -154,7 +154,7 @@ test('client bundle registers the package id and its entry exports', () => {
   const client = loadClient()
   assert.equal(client.registration.id, '@riverzh/dsh-gitbash')
   assert.equal(typeof client.exports.apply, 'function')
-  assert.deepEqual(JSON.parse(JSON.stringify(client.exports.inject)), ['slots', 'locale'])
+  assert.deepEqual(JSON.parse(JSON.stringify(client.exports.inject)), ['slots', 'locale', 'configForms'])
   assert.equal(typeof client.exports.decodeConfig, 'function')
   assert.equal(typeof client.exports.createRowController, 'function')
 })
@@ -202,53 +202,64 @@ test('the settings row follows whileServed instead of seating immediately', () =
   releaseAgain()
 })
 
-test('the settings row re-watches a replaced configForms provider', () => {
+test('plugin teardown disposes the watch and a fresh apply with a replacement provider seats its row', () => {
   const client = loadClient()
   const slots = slotsFake()
   const served = []
+  let watchDisposed = false
+  let off
   const forms = {
     get() { return fakeScope() },
     whileServed(namespaces, register) {
       served.push(register)
-      return () => {}
+      return () => {
+        watchDisposed = true
+        off?.()
+      }
     },
   }
   const ctx = contextFake({ slots, forms, locale: localeFake })
   client.exports.apply(ctx)
-  const release = served[0](new Set(['dsh-gitbash']))
+  assert.equal(served.length, 1, 'the provider is watched exactly once')
+  off = served[0](new Set(['dsh-gitbash']))
   assert.equal(slots.entries.length, 1)
-  const replacementServed = []
-  const replacementScope = fakeScope()
-  const replacementForms = {
-    get() { return replacementScope },
-    whileServed(namespaces, register) {
-      replacementServed.push(register)
-      return () => {}
+  for (const dispose of [...ctx.effects].reverse()) {
+    if (typeof dispose === 'function') dispose()
+  }
+  assert.equal(watchDisposed, true, 'the provider watch is released with the plugin fiber')
+  assert.equal(slots.entries[0].disposed, true, 'the row is removed with the plugin fiber')
+
+  const replacementCtx = contextFake({
+    slots,
+    locale: localeFake,
+    forms: {
+      get() { return fakeScope() },
+      whileServed(namespaces, register) {
+        served.push(register)
+        return () => {}
+      },
     },
-  }
-  const replacementCtx = {
-    get(name) { return name === 'configForms' ? replacementForms : undefined },
-    effect(callback) { return callback() },
-    inject() {},
-  }
-  const injection = ctx.injections.find(item => item.services.includes('configForms'))
-  assert.equal(typeof injection.callback, 'function')
-  injection.callback(replacementCtx)
-  assert.equal(replacementServed.length, 1, 'new provider is watched')
-  replacementServed[0](new Set(['dsh-gitbash']))
-  assert.equal(slots.entries.length, 2)
-  assert.equal(slots.entries[0].disposed, true, 'old row is released before the new scope is seated')
-  release()
+  })
+  client.exports.apply(replacementCtx)
+  assert.equal(served.length, 2, 'the replacement provider is watched')
+  served[1](new Set(['dsh-gitbash']))
+  assert.equal(slots.entries.length, 2, 'a fresh row is seated for the replacement provider')
+  assert.equal(slots.entries[0].disposed, true, 'the old row stays released')
 })
 
 test('the store applies /state and merges a path+environment write atomically', async () => {
   const client = loadClient()
-  client.setFetch(async () => response(VIEW))
+  const urls = []
+  client.setFetch(async (url) => {
+    urls.push(url)
+    return response(VIEW)
+  })
   const scope = fakeScope()
   const controller = client.exports.createRowController(scope)
   const stop = controller.start()
   await tick()
   let state = controller.store.getState()
+  assert.equal(urls[0], 'api/dsh-gitbash/state', 'browser requests stay document-relative')
   assert.equal(state.status, 'ready')
   assert.equal(state.effective.id, profile.id)
   assert.equal(state.candidates.length, 1)

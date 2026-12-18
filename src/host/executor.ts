@@ -137,7 +137,7 @@ export function createBashExecution(
   if (request.signal?.aborted === true) {
     // Keep the caller's own cancellation; a non-Error reason still needs the
     // `AbortError` name for the registry to classify the call as aborted
-    // (DSH 0.2.2-rc.3 names its pre-spawn rejection the same way).
+    // (DSH 0.3 names its pre-spawn rejection the same way).
     const reason = request.signal.reason
     if (reason instanceof Error) throw reason
     const error = new Error('tool call aborted')

@@ -8,8 +8,9 @@
 
 本文是完整使用手册：安装、日常用法、安全边界、设置、排障与开发。
 
-> **最低 DSH：0.2.2-rc.3。** 仅 Windows 10/11。替换只对**新会话**生效；已存在的会话
-> 保持创建时的工具目录。
+> **基线 DSH：0.3.0-rc.4（`^0.3.0-rc.4`）。** 仅 Windows 10/11。插件在插件作用域注册一个
+> 带工具自有 guidance 的 `bash`；每个 agent 只隐藏 `pwsh`，并遵守 preset/子代理限制。
+> 设置更改从下一次工具调用起生效。
 
 ---
 
@@ -35,16 +36,22 @@
 
 ## 功能
 
-- **模型目录里只有 `bash`、没有 `pwsh`**：`tools.restrict` 隐藏 pwsh，压掉
-  `tool:pwsh` 提示词，并注册本插件的 `bash`。只对新会话生效，旧会话不追溯。
+- **模型目录里只有 `bash`、没有 `pwsh`**：插件在插件作用域注册一个 `bash`，由
+  `ctx.tools` 管理并随工具可见性渲染其 guidance；每个 agent 用
+  `tools.restrict({ deny: ['pwsh'] })` 隐藏 PowerShell 工具及其提示词。由于 bash
+  是继承的工具，preset、父层和子代理的 allow/deny 过滤仍然有效，不会像在 agent 自己
+  的层注册那样绕过过滤。内置 `chat` preset 保持原样；插件启用或重载时也会补装到
+  已存在的 live agent。
 - **两套 shell、一个选择器**：Git for Windows（默认优先）与 MSYS2（`UCRT64` /
   `MINGW64` / `CLANG64` / `CLANGARM64` / `MINGW32` / `MSYS`）。发现流程会查
   注册表、`where.exe`、PATH 与常见安装根目录，用 `bash --version` 校验候选，
   且不会把 WSL 的 `bash.exe` 当成候选。
-- **与官方 terminal tool 同形的契约**：`description` / `command` / `timeoutMs` /
-  `workdir` / `run_in_background` / `sandbox_permissions` / `justification`，
-  同时接受 POSIX 与 Windows 形式的 workdir，结果标记（`[exit code: N]` /
-  `[stderr]` / 截断 spill）与终端卡片用的 `meta.cwd` 都保持一致。
+- **与官方 DSH 0.3 terminal tool 同形的契约**：`description` / `command` /
+  `timeoutMs` / `workdir` / `run_in_background` / `sandbox_permissions` /
+  `justification`，同时接受 POSIX 与 Windows 形式的 workdir，结果标记
+  （`[exit code: N]` / `[stderr]` / 截断 spill）与终端卡片用的 `meta.cwd` 都
+  保持一致。模型 schema 仍把 `description` 列为必填，但执行/回放与 DSH 0.3 一样
+  接受省略；重复或更弱的沙箱模式是 no-op，未 advertise 的提权字段是 `ToolArgsError`。
 - **后台任务**：`run_in_background` 返回 job id，用 `job_output` 收集、
   `job_kill` 停止；前台超时会转后台（promote），而不是被杀掉。
 - **隔离而非拼凑**：过滤另一套 bash 家族带来的 PATH 条目，`MSYSTEM` 始终与所选
@@ -53,21 +60,19 @@
 - **Windows 专有的正确性**：`signalNumber << 8` 的退出编码会归一化为
   `[killed by signal: SIGTERM]`；继承来的 Windows `PWD` / `OLDPWD` 用 tombstone
   删除，`pwd` 保持 POSIX。
-- **DSH 原生显示**：终端卡片、标题栏 `1 个后台任务` / `1 个子智能体`、
-  job 卡片和子智能体卡片都由 DSH 渲染。插件只注册 `bash` 工具并给出
-  `meta.cwd`，不自绘聊天 UI。
+- **DSH 原生显示**：终端卡片、Session 面板、job 卡片和子智能体卡片都由 DSH
+  渲染。插件只注册 `bash` 工具并给出 `meta.cwd`，不自绘聊天 UI。
 - **紧凑设置页**：自动发现、即时 profile 选择、兼容模式、一行安全提示，
   路径/测试/环境/诊断折叠在“高级与诊断”。
 - **显式安全**：绝不静默放宽权限——`workspace-write` 下以完全访问运行并在结果里
   标注 `[compat: ...]`，`read-only` 拒绝，`strict` 只允许 `danger-full-access`。
   详见[安全边界](#安全边界先读)。
-- **已验证**：136 个单元/集成用例，加上 DSH `0.2.2-rc.3` 真机（MSYS2：settings
-  route、真实设置行 light/dark、40 工具目录、直连/promote/后台、
-  `invalid arguments:` 文本），以及更早 DSH `0.2.2-rc.1` 上的 Git/MSYS2 冒烟
-  （直连、promote、后台、子智能体；0.2.4 审计轮 31/31 场景检查 + 15/15 设置页
-  检查，含 strict 实机拒绝；0.2.5 手动路径 UI 流程 13/13；0.2.6 的 read-only
-  拒绝、审批允许/拒绝、恶意 `BASH_ENV`/导出函数清除、大输出 spill、job kill）。
-  0.2.8 是完整审计轮，并更新了 light/dark 截图。
+- **已在 DSH 0.3.0-rc.4 验证**：150 个单元/集成用例（含真实 `ToolsService`
+  限制契约与真实 React 19 渲染）、`selftest` 14 项、13 组部署契约 bundle。全新隔离
+  DSH 0.3.0-rc.4 profile 加载本插件后真实执行了 Git Bash（`MINGW64`）、退出码 3 的
+  后台 job、200 ms 超时转后台，探测到模型请求头含 `bash` 且无 `pwsh`，并在真实
+  headless Chromium 中以零控制台错误渲染了更新后的设置行。更早 0.2.x 的证据保留在
+  [docs/SMOKE.md](docs/SMOKE.md)。
 
 ---
 
@@ -75,10 +80,10 @@
 
 | 项 | 要求 |
 |---|---|
-| DSH | `>= 0.2.2-rc.3`（已在桌面运行时 `0.2.2-rc.3` 实测） |
+| DSH | `^0.3.0-rc.4`（已在桌面运行时 `0.3.0-rc.4` 实测） |
 | Windows | Windows 10/11 x64；MSYS2 arm64 环境也可用 |
 | bash 提供方 | Git for Windows 和/或 MSYS2 |
-| Node.js | `>= 24.9`，仅构建/开发需要（DSH 0.2.2-rc.3 的工作区下限） |
+| Node.js | `^24.22.3 \|\| >=26.13.1`，仅构建/开发需要（DSH 0.3.0 的下限；DSH Desktop 内置 v24.22.3） |
 | 可选 | Cygwin，best-effort，不推荐 |
 
 - Git Bash 与 MSYS2 共用 MSYS2 运行时；该运行时无法在 DSH 的 Windows ACL 沙箱中
@@ -93,13 +98,13 @@
 
 ### 使用 DSH Desktop 自带的 CLI
 
-**不要**用 npm 全局的旧 `dsh`（例如 `0.1.7`），它不认识 0.2.2-rc.3 的
+**不要**用 npm 全局的旧 `dsh`（例如 `0.1.7`），它不认识 DSH 0.3 的
 plugin/profile 契约。使用桌面安装目录里的 CLI：
 
 ```bat
 set "DSH_CLI=%LOCALAPPDATA%\Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd"
 %DSH_CLI% --version
-:: 应为 0.2.2-rc.3 或更高
+:: 应为 0.3.0-rc.4 或 0.3.x 内的更新版本
 ```
 
 修改 profile 前先**完全退出 DSH Desktop**。
@@ -121,7 +126,7 @@ set "DSH_CLI=%LOCALAPPDATA%\Programs\DeepSeek Harness\resources\runtime\cli\bin\
 ### 从 npm 安装（已发布）
 
 ```bat
-%DSH_CLI% plugin --profile desktop add @riverzh/dsh-gitbash@0.2.8
+%DSH_CLI% plugin --profile desktop add @riverzh/dsh-gitbash@0.3.0
 ```
 
 最新版可用 `@riverzh/dsh-gitbash@latest`。
@@ -153,8 +158,8 @@ set "DSH_CLI=%LOCALAPPDATA%\Programs\DeepSeek Harness\resources\runtime\cli\bin\
 %DSH_CLI% plugin --profile desktop remove dsh-tweaks-git-bash-terminal-tool
 ```
 
-两者同时存在时，先加载的一方完成替换；后加载的一方通常因 `pwsh` 已不可限制
-而跳过，日志里会出现 `skipped ... pwsh is not restrictable`。
+两者同时存在时会争用同名模型工具 `bash` 和 `pwsh` 隐藏权；应移除其中一个，不要依赖
+加载顺序。需要时看 `%TEMP%\dsh-gitbash.log` 中的插件 `replace:` 记录。
 
 ---
 
@@ -164,18 +169,18 @@ set "DSH_CLI=%LOCALAPPDATA%\Programs\DeepSeek Harness\resources\runtime\cli\bin\
 2. 打开 **设置 → 通用 → 终端工具（Git Bash / MSYS2）**。
 3. **Shell** 保持 **自动（推荐）**，或选一个具体的 Git/MSYS2 profile。
 4. **兼容** 保持 **兼容模式（推荐）**；需要更严格时选严格模式。
-5. 新建一个会话，让模型执行：
+5. 在会话中（插件重载后已存在的会话也可以）让模型执行：
    *“用 bash 打印 shell、cwd 和 git status。”*
 6. 确认模型调用的是 `bash`（不是 `pwsh`），结果的 cwd 正确。
 
-设置页长这样（DSH `0.2.2-rc.3`，2026-11-14）：
+DSH `0.3.0-rc.4` 上的设置行（2026-12-18）：
 
-![设置页，深色主题](docs/images/settings-row-0.2.8-dark.png)
-![设置页，浅色主题](docs/images/settings-row-0.2.8-light.png)
+![设置页，深色主题](docs/images/settings-row-0.3.0.png)
 
-Shell、兼容模式和 MSYS2 环境控件都跟随 DSH 的浅色/深色 surface token，闭控件和
-展开的原生列表都保持可读。下面的展开列表截图来自最初的主题修复（DSH `0.2.1`）；
-0.2.8 使用相同的 token 与控件：
+Shell、兼容模式和 MSYS2 环境控件使用当前 DSH 的文本/surface token
+（`--dsw-alias-label-primary`、`--dsw-alias-bg-layer-1/2`、
+`--dsw-alias-border-l2`、`--dsw-alias-state-error-primary`）。0.2.x 时代的
+浅/深色及展开列表截图保留在 `docs/images/` 作为历史对照。
 
 ![深色主题下的 Shell 下拉](docs/images/settings-dropdown-dark.png)
 ![浅色主题下的 Shell 下拉](docs/images/settings-dropdown-light.png)
@@ -215,16 +220,18 @@ MSYS2 运行时**无法**在 DSH 的 Windows ACL 沙箱里启动：受限令牌�
 
 | 参数 | 类型 | 必填 | 说明 |
 |---|---|---|---|
-| `description` | string | 是 | 5–10 个词的清晰描述，显示在 UI |
+| `description` | string | 模型 schema 必填 | 5–10 个词的清晰描述，显示在 UI；与 DSH 0.3 `tool-bash` 一样，执行/回放接受省略 |
 | `command` | string | 是 | 以 `bash -c '<command>'` 执行；使用 POSIX 语法 |
-| `timeoutMs` | number | 否 | 正数；默认 `120000`，上限 `600000` |
+| `timeoutMs` | number | 否 | 正数；由已挂载的 `ctx.shell` 执行器解析（默认 `120000`，上限 `600000`） |
 | `workdir` | string | 否 | 工作目录；相对路径基于会话 cwd |
 | `run_in_background` | boolean | 否 | 立即返回 job id；不设超时 |
 | `sandbox_permissions` | `workspace-write` \| `danger-full-access` | 否 | 被策略阻止时申请更宽模式 |
 | `justification` | string | 提权时必填 | 一句话说明为什么本次需要更宽权限 |
 
-`run_in_background` / `sandbox_permissions` 是特性探测的：标准 Web preset 组合了
-job 服务与 sandboxing executor，因此都可用；极简组合可能只有基础参数。
+`run_in_background` / `sandbox_permissions` 按组合中的 job/shell 服务特性探测：
+标准 Web preset 两者都可用；极简组合可能只有基础参数。插件通过
+`ctx.shell.resolve()` 跟随官方 timeout/output 预算；完成的 job 带 `exitCode`
+（非零命令退出仍是完成的 job，不是 job 自身失败）。
 
 每次调用都是**新的 shell**（`bash -c`），不是持久 PTY。需要换目录请用
 `workdir`，不要在命令里依赖 `cd` 的跨调用状态。
@@ -265,7 +272,7 @@ job 服务与 sandboxing executor，因此都可用；极简组合可能只有�
 - `run_in_background: true` 返回 job id，本轮对话继续。
 - 用 `job_output`（`wait: true` 可阻塞等待）读取，用 `job_kill` 停止。
   它们是 DSH 内置 job 工具；本插件注册的 job kind 是 `bash`。
-- Web UI 在会话标题栏显示后台任务徽章，在工作步骤里显示 job 卡片。
+- DSH 的 Session 面板与 job 卡片展示后台任务；插件不自绘卡片。
 - 后台任务**没有超时**，需要显式停止。
 
 ### 超时与转后台
@@ -283,13 +290,17 @@ sandbox_permissions: "workspace-write"   // 或 "danger-full-access"
 justification: "需要写 <路径> 下的构建缓存，因为 ..."
 ```
 
-DSH 会请求用户批准；批准只对本次调用生效。`strict` 下 `workspace-write` 会被
-拒绝，提权目标必须是 `danger-full-access`。
+只有严格更宽的模式才请求用户批准，且只对本次调用生效；请求当前或更弱的模式会保持
+当前模式、不提示。DSH 0.3 中，策略组合未 advertise 的提权字段会返回
+`ToolArgsError`（`invalid arguments: ...`）。`strict` 下本插件会拒绝
+`workspace-write`，提权目标必须是 `danger-full-access`。
 
 ### 子智能体、PTC 与 UI
 
-- DSH 子智能体继承父会话的工具层。父会话完成替换后，新子会话有 `bash`、
-  没有 `pwsh`；Git 与 MSYS2 都已在真机验证。
+- DSH 子智能体继承父会话的工具层。本插件只在插件作用域注册一次 `bash`，并使用
+  `tools.register` 的工具自有 guidance，因此父层/preset/子代理的
+  `tools.restrict({ allow/deny })` 仍然能隐藏或保留 bash；不会在子代理自己的层
+  再注册一个绕过过滤的 bash。内置 `chat` preset（有意只允许 Web 工具）会被跳过。
 - 子代理在自己的会话里执行 bash；父会话收到子智能体卡片/通知，标题栏显示
   `1 个子智能体`。点“查看子智能体”可进入子会话。
 - PTC（`run_code`）看到同一个 `bash` 工具；插件提供 presenter 与
@@ -397,8 +408,9 @@ WSL 一律排除：`System32\bash.exe`、`Sysnative`、`WindowsApps`、`\\wsl$`�
 - `msystem` 为 `auto` 或具体 MSYS2 环境。Git profile 只接受 `auto` / `MINGW64`；
   其它值会按无效 profile 报错，而不是被静默忽略。
 - `compat` 为 `auto` 或 `strict`。
-- 配置在**新 agent 创建时**读取；**已存在的会话不会热切换**。开始新会话即可
-  （子智能体会继承父会话）。
+- 每次工具调用都会读取最新配置：保存后，已有会话和后续新会话的 bash 调用都会使用
+  新 profile/兼容模式，不需要重建会话。插件启用/重载时也会补装到 live agent。
+  手工修改 `cordis.patch.yml` 仍需重启 DSH。
 - 正常用设置表单；手改 patch 也可以，但需要重启 DSH。
 
 ---
@@ -445,8 +457,8 @@ WSL 一律排除：`System32\bash.exe`、`Sysnative`、`WindowsApps`、`\\wsl$`�
 | 现象 | 处理 |
 |---|---|
 | 设置页说没找到 bash | 安装 Git for Windows 或 MSYS2；点 **刷新**；或手填 `<root>\usr\bin\bash.exe`（不要加引号） |
-| 新会话仍有 `pwsh` | 确认 DSH `>= 0.2.2-rc.3`、插件在 profile bundles 里、DSH 已重启；看 `%TEMP%\dsh-gitbash.log` 的 `replace:` |
-| 只有旧会话没有 bash | 替换按 agent 生效；新建会话。子代理从父会话继承 |
+| 新会话仍有 `pwsh` | 确认 DSH 满足 `^0.3.0-rc.4`、插件在 profile bundles 里、DSH 已重启；看 `%TEMP%\dsh-gitbash.log` 的 `replace:` |
+| 子代理或 Chat 会话没有 bash | 检查 preset/子代理的 tool filter：继承的 `bash` 遵循 `tools.restrict` allow/deny；内置 Chat preset 有意排除终端工具 |
 | Git 会话显示 `MSYSTEM=UCRT64` | 旧 `bin\bash.exe` 路径/旧构建；用自动/刷新；当前构建会归一化到 `usr\bin\bash.exe` |
 | MSYS2 环境不存在 | 在 MSYS2 里安装该环境；profile 只列出 `bin` 存在的环境 |
 | `CreateFileMapping ... Win32 error 5` / `couldn't create signal pipe` | 进程被放进了 Windows ACL 沙箱。本插件在 `compat: auto` 下不 confine bash；移除自定义 confine 或换标准 preset |
@@ -456,7 +468,7 @@ WSL 一律排除：`System32\bash.exe`、`Sysnative`、`WindowsApps`、`\\wsl$`�
 | 后台任务不可用 | preset 没有组合 `ctx.jobs`；用标准 Web preset，或前台加超时 |
 | 找不到 `job_kill` / `job_output` | 它们是 DSH 的独立工具，不属于 bash；确认 jobs 工具组在 preset 里 |
 | 设置行不显示 | DSH 太旧、插件未加载，或 Web 客户端未重建/刷新；重启并硬刷新 |
-| 找不到 Git/MSYS2 选择，或切换后当前会话没变 | 选择器只在 **设置 → 通用 → 终端工具（Git Bash / MSYS2）**；内置 **终端** 卡片是独立的 UI 终端插件。切换会立即保存，但只对**新会话**生效 |
+| 找不到 Git/MSYS2 选择，或切换后下一次调用没变 | 选择器只在 **设置 → 通用 → 终端工具（Git Bash / MSYS2）**；内置 **终端** 卡片是独立的 UI 终端插件。切换立即保存，并从后续工具调用生效 |
 | 路径含空格 | 填绝对路径即可；成对的单/双引号会被自动剥离 |
 | WSL 的 bash 不出现 | 有意排除；WSL 不符合本插件的 profile/环境模型 |
 | 输出像被截断 | 长输出只保留尾部；用结果里给的 spill 路径看完整文件 |
@@ -468,16 +480,18 @@ WSL 一律排除：`System32\bash.exe`、`Sysnative`、`WindowsApps`、`\\wsl$`�
 - **插件日志**：`%TEMP%\dsh-gitbash.log`（通常是
   `C:\Users\<你>\AppData\Local\Temp\dsh-gitbash.log`）。一行一条：
   `apply`、能力探测、`replace: applied ...` 或
-  `skipped ... pwsh is not restrictable`。
+   `replace: registered global bash tool`、`replace: applied ...` 或
+   `skipped ...`。
 - **设置状态**：`/api/dsh-gitbash/state`（需要认证），设置行用它；
   `/discover`、`/validate` 也是客户端接口，不是公开无认证 API。
 - **DSH 开发者工具**：查看原始 session 事件、消息分组和 Node 后端，是 job /
   子智能体卡片的最终依据。
-- **契约核对**：`pnpm compatcheck` 读取已安装运行时版本、执行插件的
-  `engines.dsh` 下限，并对比部署的官方 Host / Client bundle 与本插件依赖的字符串，
-  含 0.2.2-rc.3 的 `ToolArgsError` / `ToolContextUnavailableError` /
-  `SandboxEscalationError` / `WorkingDirectoryError` / `ShellEnvError` 消息与
-  官方 `JobError` / `SubprocessError` code 列表。发布前用
+- **契约核对**：`pnpm compatcheck` 读取已安装运行时版本/manifest、核对
+  `engines.dsh` 范围、Node 与 schemastery 是否和 DSH 一致，并对比部署的官方
+  Host / Client 包的全部 `lib/*.js` chunk 与本插件依赖的字符串，含 DSH 0.3 的
+  `ToolArgsError` / `ToolContextUnavailableError` / `SandboxEscalationError` /
+  `WorkingDirectoryError` / `ShellEnvError` 消息、`JobError` /
+  `SubprocessError` code 列表，以及当前主题 token。发布前用
   `node scripts/compatcheck.mjs --require`（缺少 `app.asar` 时默认 skip 并 exit 0）。
 
 完整的真机原始事件见 [docs/SMOKE.md](docs/SMOKE.md)。
@@ -486,12 +500,18 @@ WSL 一律排除：`System32\bash.exe`、`Sysnative`、`WindowsApps`、`\\wsl$`�
 
 ## 兼容与升级
 
-- 最低 DSH **0.2.2-rc.3**。插件只使用官方服务的结构性投影（`ctx.subprocess`、
-  `ctx.jobs`、`ctx.sandboxPolicy`、`ctx.shellEnv`、`ctx.workingDirectory`、
-  `ctx.approval`、`ctx.configForms` 等），不 import 私有 DSH 包。
+- 基线 DSH **0.3.0-rc.4**（`engines.dsh: ^0.3.0-rc.4`）。插件只使用官方服务的
+  结构性投影（`ctx.tools`、`ctx.systemPrompt`、`ctx.subprocess`、`ctx.jobs`、
+  `ctx.sandboxPolicy`、`ctx.shell`、`ctx.shellEnv`、`ctx.workingDirectory`、
+  `ctx.approval`、`ctx.configForms` 等），运行时不 import 私有 DSH 包。
 - 替换需要 `ctx.subprocess.spawn` **和** `ctx.sandboxPolicy.resolve`：bash 在
   DSH 沙箱之外启动，会话模式只能由 policy 服务给出。任一缺失时插件保留 preset
   的 `pwsh`，并在设置行显示缺失的能力。
+- `bash` 在插件作用域只注册一次，带
+  `guidance: { section: 'tool:bash', order: 'TOOL_BASH', retirement: ... }`；
+  `ctx.tools.register` 只在查看作用域能解析该工具时渲染这段 guidance。每个 agent
+  只安装 `restrict({ deny: ['pwsh'] })` 与作用域内 `tool:pwsh` 提示词遮蔽，因此
+  preset/子代理限制仍然有效。
 - 关键集成点：`agent/created`、`tools.restrict`、`tool:bash` / `tool:pwsh` 的
   section 名、结果标记、`meta.cwd`。事件名写错是静默 no-op，所以测试会断言这些
   裸字符串。
@@ -501,21 +521,17 @@ WSL 一律排除：`System32\bash.exe`、`Sysnative`、`WindowsApps`、`\\wsl$`�
   3. 改了 `src/` 就 `pnpm build`；提交的 `lib/` 必须与 `src/` 同步
   4. 重启 DSH，硬刷新 Web UI
 - 非 Windows 不注册任何行为：`package.json` 声明
-  `dsh.bundle.platforms: ["win32"]`（DSH 0.2.2 的 Host 准入），
+  `dsh.bundle.platforms: ["win32"]`（DSH Host 准入），
   `cordis.patch.yml` 再在 `process.platform !== 'win32'` 时禁用 entry。
 
-**2026-11-14 真机验证**：DSH `0.2.2-rc.3`（桌面运行时）+ `gitbash-uitest`
-profile：settings route 与真实 light/dark 设置行、40 工具目录（有 `bash`、
-无 `pwsh`）、真实 MSYS2 UCRT64 bash 调用（compat 尾注 + `meta.cwd`）、
-后台任务、超时 promote，以及 `Error: invalid arguments: ...` 文本均已跑过；
-0.2.8 审计还加入了 client/host 回归测试和 CHANGELOG 列出的加固。此前在
-DSH `0.2.2-rc.1` 上的
-Git、子智能体、SIGTERM 归一化、相对 workdir、strict 拒绝与真实设置行
-（31/31 场景检查 + 15/15 UI 检查）仍是有效证据；0.2.5 通过真实 UI 跑了
-13/13 手动路径流程（MSYS2 → Git）；0.2.6 新增 read-only 拒绝、审批允许/拒绝、
-workspace-write 提权标注、108 KB 尾部/spill、实机 `job_kill`、`/tmp` workdir、
-端到端清除恶意 `BASH_ENV`/导出函数，以及干净的最终设置行。原始事件见
-[docs/SMOKE.md](docs/SMOKE.md)。
+**2026-12-18 真机验证**：DSH `0.3.0-rc.4`（内置 Node v24.22.3）的隔离
+profile，通过 `link:` 安装当前 checkout：真实 Git Bash 执行（`MINGW64`、
+compat 提示、`cwd`）、退出码 3 的后台 job 终态 `exitCode: 3`、200 ms 超时转后台、
+模型请求头含 `bash` 且无 `pwsh`、组装后的 system prompt 含更新 guidance，以及
+真实 Chromium 中零控制台错误的更新设置行。模型 provider 在请求组装完成后返回
+402 配额错误，因此不声称完成了助手文本回合；工具执行由真实 DSH Host 驱动，记录见
+[docs/SMOKE.md](docs/SMOKE.md)。更早 0.2.x 的 Git/MSYS2、审批、沙箱与 UI 证据作为
+历史保留。
 
 ---
 
@@ -525,8 +541,8 @@ workspace-write 提权标注、108 KB 尾部/spill、实机 `job_kill`、`/tmp` 
 pnpm install
 pnpm build        # lib/index.js + lib/client.js
 pnpm check        # tsc --noEmit
-pnpm test         # node:test；136 个用例，含真实 Git/MSYS2（存在时）
-pnpm selftest     # 纯逻辑自测，不需要 DSH
+pnpm test         # node:test；150 个用例，含真实 Git/MSYS2 与真实 DSH ToolsService 契约
+pnpm selftest     # 纯逻辑自测，不需要 DSH（14 项）
 pnpm compatcheck  # 对已安装 DSH 做契约字符串核对
 ```
 
@@ -564,7 +580,7 @@ pnpm test
 pnpm pack
 ```
 
-npm 包名 `@riverzh/dsh-gitbash`（DSH entry id 仍是 `dsh-gitbash`），`engines.dsh = ">=0.2.2-rc.3"`，`engines.node = ">=24.9.0"`。
+npm 包名 `@riverzh/dsh-gitbash`（DSH entry id 仍是 `dsh-gitbash`），`engines.dsh = "^0.3.0-rc.4"`，`engines.node = "^24.22.3 || >=26.13.1"`。
 包含 host 入口、client bundle、`lib/`、`src/`、`cordis.patch.yml`、docs 与两份
 README。`dsh.bundle.platforms` 把 bundle 限定在 Windows，非 Windows 的 DSH 在读
 patch 之前就会跳过它。
@@ -578,10 +594,13 @@ patch 之前就会跳过它。
 - **Windows 沙箱不兼容**：bash 无法被 confine；见[安全边界](#安全边界先读)。
   不存在让 MSYS2 安全跑在 ACL 沙箱里的开关。
 - **不选 WSL**；Cygwin 只是 best-effort、experimental。
-- **旧会话不迁移**；设置只对新 agent 生效。
+- **仅本地 Windows 主机**：bash 工具未声明 `host: 'bound'` 远端路由；目标是非本地
+  DSH execution host 的调用会安全地被拒绝（`HOST_UNSUPPORTED`），不会在本地执行。
+  本地会话不受影响。
 - **后台任务无超时**；需要显式停止。
 - **输出只保留尾部**；完整内容看 spill 文件。
-- **替换按 agent 生效**：子代理从父会话继承，但插件启用前已存在的子代理不会热改。
+- **限制是权威的**：父层/preset/子代理 filter 拒绝 `bash` 时该作用域看不到它，Chat
+  保持其仅 Web 工具。
 
 ---
 

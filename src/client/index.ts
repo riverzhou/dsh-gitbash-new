@@ -1,9 +1,9 @@
 /**
  * Browser entry: register the dictionaries and one General-settings row.
  *
- * The row owns its own value/write surface: `settings.general.item` provides no
- * props, so the component resolves the plugin's config form itself
- * (`configForms.get(entryId)`; the family compatibility binder is a fallback).
+ * The row owns its own value/write surface: `settings.general.item` supplies
+ * only the standard slot props, so the component resolves the plugin's config
+ * form itself through the required `configForms` service.
  */
 import { createElement } from 'react'
 import { dictionaries, LOCALE_NS } from './locales.ts'
@@ -14,7 +14,6 @@ import type {
   ConfigFormsLike,
   LocaleLike,
   PluginClientContextLike,
-  SettingsScopeBinderLike,
   SettingsScopeLike,
   SlotsServiceLike,
   Translate,
@@ -24,8 +23,8 @@ import type {
 export const GENERAL_ITEM_ID = 'git-bash'
 export const GENERAL_ITEM_ORDER = 60
 
-/** Locale and slot registration are the only hard dependencies. */
-export const inject = ['slots', 'locale']
+/** Locale, slots, and the config form service are the DSH 0.3 client dependencies. */
+export const inject = ['slots', 'locale', 'configForms']
 
 /** Decode the form section into the row's value shape. */
 export function decodeConfig(section: unknown): RowConfig | undefined {
@@ -88,25 +87,11 @@ export function apply(ctx: PluginClientContextLike): void {
   const slots = readService<SlotsServiceLike>(ctx, 'slots')
   if (slots === undefined || slots === null || typeof slots.inject !== 'function') return
 
-  const binder = (): SettingsScopeBinderLike | undefined => {
-    const candidate = readService<SettingsScopeBinderLike>(ctx, 'webUiSettings')
-      ?? readService<SettingsScopeBinderLike>(ctx, 'settingsScope')
-    return candidate !== undefined && candidate !== null && typeof candidate.bind === 'function' ? candidate : undefined
-  }
-
-  const nativeForm = (scopeCtx: PluginClientContextLike = ctx): SettingsScopeLike<RowConfig> | undefined => {
-    const forms = readService<ConfigFormsLike>(scopeCtx, 'configForms')
+  const forms = readService<ConfigFormsLike>(ctx, 'configForms')
+  const nativeForm = (): SettingsScopeLike<RowConfig> | undefined => {
     if (forms === undefined || forms === null || typeof forms.get !== 'function') return undefined
     try {
       return forms.get<RowConfig>(SETTINGS_NAMESPACE)
-    } catch {
-      return undefined
-    }
-  }
-
-  const bind = (scopeBinder: SettingsScopeBinderLike): SettingsScopeLike<RowConfig> | undefined => {
-    try {
-      return scopeBinder.bind<RowConfig>({ namespace: SETTINGS_NAMESPACE, decode: decodeConfig })
     } catch {
       return undefined
     }
@@ -172,116 +157,34 @@ export function apply(ctx: PluginClientContextLike): void {
     }
   }
 
-  /**
-   * Watch the namespace through the official lifecycle API. The row exists only
-   * while the Host serves the namespace: it is disposed when the settings
-   * provider goes away and re-seated when the namespace comes back, instead of
-   * keeping a form whose writes can only fail. Re-installing disposes the
-   * previous watch, which covers a configForms service replacement/HMR.
-   */
-  let stopWatch: (() => void) | undefined
-  const installWatch = (forms: ConfigFormsLike, scopeCtx: PluginClientContextLike): boolean => {
-    if (typeof forms.whileServed !== 'function') return false
-    const previous = stopWatch
-    stopWatch = undefined
+  // `configForms` is a required Cordis dependency: a provider replacement
+  // restarts this plugin, disposing this one watch and row before apply runs
+  // again with the new service. No second, eager inject callback is needed.
+  if (forms !== undefined && typeof forms.whileServed === 'function') {
+    let stop: (() => void) | undefined
     try {
-      previous?.()
-    } catch {
-      // A dead provider disposer must not take the page down; keep going.
-    }
-    let releaseWatch: () => void
-    try {
-      const whileServed = forms.whileServed.bind(forms)
-      releaseWatch = asDisposer(whileServed([SETTINGS_NAMESPACE], () => {
-        const servedScope = nativeForm(scopeCtx)
+      stop = asDisposer(forms.whileServed([SETTINGS_NAMESPACE], () => {
+        const servedScope = nativeForm()
         return servedScope === undefined ? noop : seatRow(servedScope)
       }))
     } catch (error) {
       console.warn('[dsh-gitbash] settings namespace watch failed:', error)
-      return false
     }
-    let stopped = false
-    const stop = (): void => {
-      if (stopped) return
-      stopped = true
-      if (stopWatch === stop) stopWatch = undefined
-      releaseWatch()
-    }
-    stopWatch = stop
-    if (typeof scopeCtx.effect === 'function') {
-      try {
-        scopeCtx.effect(() => stop, 'dsh-gitbash: settings row watch')
-      } catch {
-        // The watch is live; context teardown may still release it.
+    if (stop !== undefined) {
+      if (typeof ctx.effect === 'function') {
+        try {
+          ctx.effect(() => stop, 'dsh-gitbash: settings row watch')
+        } catch {
+          // The watch is live; context teardown may still release it.
+        }
       }
-    }
-    return true
-  }
-
-  // Primary path: the official configForms service exists, so let it decide
-  // when the namespace is actually served.
-  const forms = readService<ConfigFormsLike>(ctx, 'configForms')
-  if (forms !== undefined && installWatch(forms, ctx)) {
-    // The service implementation can be replaced (HMR / profile reload) without
-    // re-applying this plugin. Re-watch on a new implementation uid so a row
-    // never keeps a disposed form. The callback receives its own scope; use it
-    // so the watch is disposed when that provider unloads.
-    if (typeof ctx.inject === 'function') {
-      try {
-        ctx.inject(['configForms'], (scope) => {
-          const target = scope ?? ctx
-          const next = readService<ConfigFormsLike>(target, 'configForms')
-          if (next !== undefined && typeof next.whileServed === 'function' && installWatch(next, target)) return
-          const lateScope = nativeForm(target)
-          if (lateScope !== undefined) seat(lateScope)
-        })
-      } catch {
-        // Replacement watching is optional; the initial watch still works.
-      }
-    }
-    return
-  }
-
-  // Compatibility path for hosts without whileServed (or without configForms).
-  const family = binder()
-  if (family !== undefined) {
-    const scoped = bind(family) ?? nativeForm()
-    if (scoped !== undefined) {
-      seat(scoped)
       return
     }
   }
+
+  // Minimal fallback for a configForms-like provider without whileServed.
   const native = nativeForm()
-  if (native !== undefined) {
-    seat(native)
-    return
-  }
-  // The settings domain may activate after this plugin. Both services are
-  // optional lookups; hard-injecting them would leave the row pending forever
-  // on compositions that never provide them.
-  if (typeof ctx.inject === 'function') {
-    try {
-      ctx.inject(['webUiSettings'], () => {
-        if (seated) return
-        const late = binder()
-        const scoped = late !== undefined ? bind(late) : undefined
-        if (scoped !== undefined) seat(scoped)
-      })
-    } catch {
-      // Late activation is optional; the native form path still works.
-    }
-    try {
-      ctx.inject(['configForms'], (scope) => {
-        const target = scope ?? ctx
-        const late = readService<ConfigFormsLike>(target, 'configForms')
-        if (late !== undefined && installWatch(late, target)) return
-        const lateScope = nativeForm(target)
-        if (lateScope !== undefined) seat(lateScope)
-      })
-    } catch {
-      // Late activation is optional; the row stays unseated rather than breaking the client plugin.
-    }
-  }
+  if (native !== undefined) seat(native)
 }
 
 /**

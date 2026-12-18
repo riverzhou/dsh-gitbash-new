@@ -67,7 +67,7 @@ export function sandboxPermissionsDescription(subject: string): string {
 
 /**
  * The localized escalation approval text, mirrored from
- * `@deepseek-ai/dsh-sandbox` 0.2.2 (`escalationDisplayReason`). DSH ships eight
+ * `@deepseek-ai/dsh-sandbox` 0.3.0 (`escalationDisplayReason`). DSH ships eight
  * locales; a request that carries only en/zh leaves every other UI language on
  * the English fallback. The audit reason (`reason`) stays locale-neutral.
  */
@@ -102,19 +102,20 @@ export interface EscalationRequest {
 }
 
 /**
- * Resolve a sandbox escalation before execution. Repeating the effective mode
- * needs no approval; a strictly wider mode asks the human. Anything else fails
- * closed before the command runs.
+ * Resolve a sandbox escalation before execution. A request for the effective
+ * mode or a weaker one keeps the effective mode without asking; a strictly
+ * wider mode asks the human. Anything else fails closed before the command
+ * runs.
  */
 export async function approveEscalation(
   request: EscalationRequest,
   approval: EscalationApproval,
 ): Promise<SandboxMode> {
   const { requestedMode: mode, effectiveMode, justification, subject } = request
-  if (mode === effectiveMode) return effectiveMode
+  if (mode === effectiveMode || (WIDER_MODES[mode] ?? []).includes(effectiveMode)) return effectiveMode
   if (!(WIDER_MODES[effectiveMode] ?? []).includes(mode as SandboxMode)) {
     throw sandboxEscalationError(
-      `sandbox escalation to "${mode}" is not strictly wider than this call's current "${effectiveMode}" mode`,
+      `unsupported sandbox escalation from "${effectiveMode}" to "${mode}"`,
       SANDBOX_ESCALATION_INVALID_ARGUMENT,
     )
   }
@@ -148,7 +149,7 @@ export async function approveEscalation(
       )
     case 'cancelled':
       // A cancelled call keeps its own cancellation so the registry records
-      // it as aborted instead of a sandbox error (DSH 0.2.2-rc.3).
+      // it as aborted instead of a sandbox error (DSH 0.3).
       approval.signal?.throwIfAborted()
       throw sandboxEscalationError(
         `approval for escalating to "${mode}" was cancelled`,
