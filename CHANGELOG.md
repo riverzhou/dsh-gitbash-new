@@ -3,10 +3,120 @@
 All notable changes to this project are documented here. One version per
 entry; the Git history is the evidence.
 
+## 0.3.1 — 2026-12-18
+
+Full release-blocking audit of the DSH 0.3 sync before publication. `0.3.1`
+is the first public npm release of the 0.3 line; `0.3.0` stayed a local commit.
+Requires DSH `^0.3.0-rc.4` and Node `^24.22.3 || >=26.13.1` unchanged.
+
+### Tool policy and lifecycle (round-2 audit)
+
+- **Terminal presets only**: after the global registration, each agent is
+  reconciled from the tools it actually had before replacement. A preset with
+  `pwsh` or PTC `run_code` gets `restrict({deny:['pwsh']})` and the retired
+  `tool:pwsh` prompt shadow; a terminal-less preset (built-in `chat` or a custom
+  Web-only preset) gets `restrict({deny:['bash']})`. The old hard-coded chat-id
+  skip is gone, so a global `bash` no longer widens custom presets.
+- **Preset switches and retries**: listens to `agent-preset/selected` and
+  `agent/disposed`, releases the previous restriction/shadow before
+  reclassifying, and remembers agents that failed because the profile or global
+  tool was not ready. Pending agents are retried from `/state`, `/discover`,
+  `loader/volatile-update`, new `agent/created` events and controller `sync()`.
+  With an invalid profile, the global tool is withdrawn and active agents get
+  their preset `pwsh` back instead of being left with a broken bash.
+- **Live schema and settings**: the global tool's `description`, `parameters`,
+  `presentCall` and `presentResult` now rebuild from current jobs/shell
+  capabilities (verified with the real ToolsService); `execute` already re-reads
+  volatile settings/profile. Late or removed job/shell services no longer leave
+  a frozen model schema. `ensure()` catches discovery/registration throws and
+  `ensureBash` is required for a replacement controller.
+- **No per-agent plugin effect leak**: releases are owned by
+  `agent.ctx.effect` plus a controller active map; plugin unload and preset
+  switches dispose idempotently, `agent/disposed` removes entries, and there are
+  no per-agent `host.effect` registrations on the long-lived plugin fiber.
+  The disposer returned by `agent.ctx.effect` is now also retained and invoked,
+  so repeated preset switches do not accumulate no-op effects on the agent fiber.
+- **Fail-closed after diagnosis failures**: terminal detection is tri-state
+  (`terminal` / `none` / `unknown`); an uninspectable tool root temporarily
+  denies bash, remains pending and is reclassified after recovery. A live global
+  registration is checked against `tools.register` / `subprocess.spawn` /
+  `sandboxPolicy.resolve` on every ensure; any ensure failure or exception now
+  withdraws the old registration, restores active agents' pwsh and can register
+  again when services/discovery recover. `/state` only runs pending-agent sync
+  when `DiscoveryCache.peek()` has a snapshot, so it cannot cold-trigger full
+  discovery. A newly created agent also retries earlier pending agents.
+
+### Safety, client and release gates
+
+- **Async workdir**: explicit model `workdir` values reject UNC/device paths
+  and validate local directories with async `fs.promises.stat` honoring the
+  call's AbortSignal; `resolveWorkdir` is now async. This prevents an
+  unreachable SMB path from blocking the DSH event loop. Ambient credentials and
+  `DSH_*` are scrubbed in the real-subprocess test provider (canary-tested).
+- **Fail-closed compat read**: a throwing volatile `compat.get()` falls back
+  to `strict` instead of `auto`; `bashPath`/`msystem` keep their safe fallbacks.
+- **Client races and malformed responses**: draft-test success notice is no
+  longer hidden by a stale saved-path problem; `/validate` must return exactly
+  one valid `profile` or string `problem`; `/state` required primitive shapes are
+  checked; overlapping saves have a monotonic token so an older failure cannot
+  overwrite a newer success; all controls and the path Enter/Apply handler use
+  the same `discovering`-aware disabled state.
+- **Tool edge alignment**: non-object execute arguments yield the official
+  `ToolArgsError INVALID_ARGS: "arguments" must be an object`; an empty truncated
+  stream starts directly with the truncation notice (DSH 0.3 `streamText`).
+- **compatcheck**: uses real `semver` for the DSH range with
+  `includePrerelease: true` (matching DSH's loader) and default semver for the
+  Node `||` range; missing/non-string runtime `version` fails; the running Node must satisfy
+  `engines.node`; Electron-as-Node disables ASAR path virtualization before
+  reading the archive. System Node 24.21.0 now correctly fails, so the gate
+  runs with DSH's bundled Node 24.22.3. `semver` is a dev dependency only.
+- **workspace/lockfile hygiene**: pruned 19 obsolete testkit
+  `minimumReleaseAgeExclude` entries; only the 16 still in the lockfile remain.
+- Version raised to `0.3.1` with the manifest test pin.
+
+### Screenshots, privacy and docs
+
+- Removed 12 tracked historical screenshots **from the current tree and 0.3.1
+  package**: eight contained a real account name and personal workspace/session
+  data, and four showed obsolete UI (including one 0.3.0 capture). Older commits/tags and already
+  published 0.2.x npm tarballs still contain those files; no git history
+  rewrite/force-push or npm unpublish was performed. Added six clean 0.3.1
+  screenshots (Chinese/English × light/dark/advanced), cropped to the settings
+  dialog from an isolated profile: 824×800 each.
+- README/README.zh (install pin, live tool-face policy, Session panel wording,
+  compat-note conditions, discovery order, diagnostics, Node/compatcheck
+  instructions), AGENTS.md (current state, directory, audit contracts), DESIGN
+  (architecture, replacement contract, schema/discovery/dynamic behavior) and
+  SMOKE (new 0.3.1 section with audit closure, probe results, limits) are in
+  sync. Fixed stale docs from the first audit: 0.3.x version references, the
+  old per-agent architecture diagram, "every unconfined result gets [compat]"
+  (only workspace-write compat does), duplicated log lines, Job/focus typo, and
+  the local-checkout wording.
+
+### Verification
+
+- 178/178 `node:test`, selftest 14/14, 13 compatcheck groups and manifest
+  checks on DSH Node v24.22.3; `tsc --noEmit` and build clean.
+- The packed npm tarball (40 files, 597,946 bytes) was installed into a second
+  isolated DSH profile (not a link): `/api/dsh-gitbash/state` returned the Git
+  profile and 7 candidates, a standard session had 31 tools with bash and no
+  pwsh, real foreground/background commands returned exit code 3 (background
+  `exitCode: 3`), and Chat had zero tools/no guidance.
+- Isolated real DSH 0.3.0-rc.4 + 0.3.1 link build: standard has 31 tools, `bash`
+  but no `pwsh`; Chat has no tools and no bash guidance. Real foreground
+  `echo ...; exit 3` returned `MSYSTEM=MINGW64`, exit 3 and the compat note;
+  background `echo LIVE031_BG; exit 3` completed with `exitCode: 3` and
+  `detail: "exit code: 3"`; guidance contained the official exit hint + Windows
+  compat text.
+- Real Chromium/DSH UI: six current settings screenshots in both languages;
+  we did not rerun MSYS2, subagent, approval/read-only/strict UI or native
+  select-popup captures for 0.3.1. Model assistant text was not retested; it
+  remains subject to the earlier provider 402 and is not claimed.
+
 ## 0.3.0 — 2026-12-18
 
 DSH `0.3.0-rc.4` sync release (declared `^0.3.0-rc.4`, tested against DSH Desktop
-`0.3.0-rc.4` and the matching local `deepseek-harness` checkout). The baseline
+`0.3.0-rc.4` and the same-version local `deepseek-harness` checkout `9e7a095561`). The baseline
 moves from DSH 0.2.2-rc.3 to DSH 0.3.0-rc.4; Node follows DSH's
 `^24.22.3 || >=26.13.1` requirement and the Web client follows the React 19
 page-seed runtime.
@@ -108,7 +218,8 @@ page-seed runtime.
 - **Real headless Chromium (v158, CDP)** rendered DSH 0.3.0's new Settings modal
   and General section: plugin title, Shell, Compatibility, red warning,
   Advanced & diagnostics, current version `0.3.0-rc.4`, zero console/page
-  errors; screenshot `docs/images/settings-row-0.3.0.png`.
+  errors; screenshot `docs/images/settings-row-0.3.0.png` (removed in 0.3.1
+  because it was replaced by the current bilingual/theme set).
 - Docs: README/README.zh, DESIGN (§4/§7/§12.7), SMOKE, AGENTS §0/§6 and docs
   index updated to the new baseline and behavior.
 
@@ -217,7 +328,8 @@ Highlights:
   and Node-side client lifecycle/store tests; `pnpm selftest` is async-aware and
   has 13 checks.
 - Fresh DSH `0.2.2-rc.3` light/dark settings-row screenshots
-  (`docs/images/settings-row-0.2.8-light.png`, `-dark.png`); README/README.zh
+  (`docs/images/settings-row-0.2.8-light.png`, `-dark.png`; removed in 0.3.1
+  because the old screenshots contained account/workspace data); README/README.zh
   fact-checked (minimum DSH, rc.3 scope, test counts, screenshot provenance).
 - AGENTS §6.1/§6.34 corrected for the non-existent child-agent skip and the
   fact that DSH records only plugin error messages (not `error.info`).

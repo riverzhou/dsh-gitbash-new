@@ -26,20 +26,39 @@ test('POSIX drive paths convert to Windows paths', () => {
   assert.equal(posixToWindows('/home/river'), '/home/river')
 })
 
-test('resolveWorkdir accepts Windows, POSIX-drive, relative, and rejects unmapped POSIX', t => {
+test('resolveWorkdir accepts Windows, POSIX-drive, relative, and rejects unmapped POSIX', async t => {
   const root = mkdtempSync(join(tmpdir(), 'dsh-gitbash-workdir-'))
   t.after(() => rmSync(root, { recursive: true, force: true }))
   mkdirSync(join(root, 'sub'))
-  assert.equal(resolveWorkdir(root, root), root)
-  assert.equal(resolveWorkdir('sub', root), join(root, 'sub'))
+  assert.equal(await resolveWorkdir(root, root), root)
+  assert.equal(await resolveWorkdir('sub', root), join(root, 'sub'))
   const drive = root.replace(/\\/g, '/').replace(/^([A-Za-z]):/, '/$1')
-  assert.equal(resolveWorkdir(drive, root), root)
-  assert.equal(resolveWorkdir(`"${root}"`, undefined), root)
-  assert.equal(resolveWorkdir(`'${root}'`, undefined), root)
-  assert.throws(() => resolveWorkdir('/home/river', root), /absolute POSIX path/)
-  assert.throws(() => resolveWorkdir('C:foo', root), /drive-relative/)
-  assert.throws(() => resolveWorkdir('C:', root), /drive-relative/)
-  assert.throws(() => resolveWorkdir(join(root, 'missing'), root), /does not exist/)
+  assert.equal(await resolveWorkdir(drive, root), root)
+  assert.equal(await resolveWorkdir(`"${root}"`, undefined), root)
+  assert.equal(await resolveWorkdir(`'${root}'`, undefined), root)
+  await assert.rejects(resolveWorkdir('/home/river', root), /absolute POSIX path/)
+  await assert.rejects(resolveWorkdir('C:foo', root), /drive-relative/)
+  await assert.rejects(resolveWorkdir('C:', root), /drive-relative/)
+  await assert.rejects(resolveWorkdir(join(root, 'missing'), root), /does not exist/)
+})
+
+test('resolveWorkdir rejects UNC/device paths before filesystem I/O', async () => {
+  for (const value of [String.raw`\\server\share`, String.raw`\\?\C:\work`, '//server/share']) {
+    await assert.rejects(resolveWorkdir(value, undefined), /UNC or device path/)
+  }
+})
+
+test('resolveWorkdir honors an already-aborted signal before filesystem I/O', async () => {
+  const controller = new AbortController()
+  controller.abort(new Error('stop workdir lookup'))
+  await assert.rejects(resolveWorkdir(process.cwd(), process.cwd(), controller.signal), /stop workdir lookup/)
+})
+
+test('resolveWorkdir rejects an in-flight directory stat when its signal aborts', async () => {
+  const controller = new AbortController()
+  const pending = resolveWorkdir(process.cwd(), process.cwd(), controller.signal)
+  controller.abort(new Error('stop in-flight workdir lookup'))
+  await assert.rejects(pending, /stop in-flight workdir lookup/)
 })
 
 test('Git profile composes MINGW64 and prefixes Git paths', () => {
@@ -177,4 +196,18 @@ test('composeEnv clears inherited shell startup and option variables', () => {
     assert.equal(Object.hasOwn(env, key), true, key)
     assert.equal(env[key], undefined, key)
   }
+})
+
+test('composeEnv carries only explicit overrides, never ambient credentials or DSH variables', () => {
+  const env = composeEnv(profile(), {
+    PATH: String.raw`C:\Windows`,
+    DEEPSEEK_API_KEY: 'canary-api-key',
+    MY_SECRET_TOKEN: 'canary-secret',
+    DSH_SHELL: 'instrumented',
+  }, { DSH_HOME: String.raw`C:\Users\River\.dsh` })
+  for (const key of ['DEEPSEEK_API_KEY', 'MY_SECRET_TOKEN', 'DSH_SHELL']) {
+    assert.equal(Object.hasOwn(env, key), false, key)
+    assert.equal(JSON.stringify(env).includes('canary'), false)
+  }
+  assert.equal(env.DSH_HOME, String.raw`C:\Users\River\.dsh`)
 })

@@ -21,6 +21,8 @@ export interface RouteDeps {
   readonly settingsAvailable: () => boolean
   readonly capability: (bashAvailable: boolean) => StateView['capability']
   readonly lastReplace: () => ReplaceView | undefined
+  /** Idempotent retry hook: reconcile pending agents after discovery/state changes. */
+  readonly onSync?: () => void
 }
 
 /** JSON response. */
@@ -49,6 +51,13 @@ function toView(profile: BashProfile): BashProfile {
 /** Register the three routes. */
 export function registerRoutes(ctx: HostContextLike, deps: RouteDeps): void {
   const attach = (target: HostContextLike): void => {
+    const sync = (): void => {
+      try {
+        deps.onSync?.()
+      } catch (error) {
+        diag(`routes: onSync failed: ${messageOf(error)}`)
+      }
+    }
     let connection: ConnectionServiceLike | undefined
     try {
       connection = target.get('connection') as ConnectionServiceLike | undefined
@@ -101,6 +110,16 @@ export function registerRoutes(ctx: HostContextLike, deps: RouteDeps): void {
     }
 
     make(ROUTE_STATE, (): StateView => {
+      // `/state` must remain instant. Only retry pending agents when the cache
+      // already has a snapshot; a cold cache would call ensureBash ->
+      // resolveEffectiveProfile -> cache.get() and synchronously scan where/reg.
+      let cachedForSync = false
+      try {
+        cachedForSync = deps.cache.peek() !== undefined
+      } catch (error) {
+        diag(`routes: cache.peek failed in /state: ${messageOf(error)}`)
+      }
+      if (cachedForSync) sync()
       const settings = deps.readSettings()
       // Never start a cold synchronous scan inside a request: reuse the startup
       // cache so opening Settings stays instant even if the warm scan failed.
@@ -140,6 +159,7 @@ export function registerRoutes(ctx: HostContextLike, deps: RouteDeps): void {
         ...msystem !== undefined ? { msystem: msystem as TerminalToolSettings['msystem'] } : {},
         probe: true,
       })
+      sync()
       return {
         ok: true,
         candidates: discovered.candidates.map(toView),
@@ -153,9 +173,9 @@ export function registerRoutes(ctx: HostContextLike, deps: RouteDeps): void {
       const msystem = typeof body.msystem === 'string' ? body.msystem as TerminalToolSettings['msystem'] : 'auto'
       if (path.trim().length === 0) return { ok: true, problem: 'bashPath is empty' }
       const resolved = profileFromPath(path, msystem, true)
-      return resolved.profile !== undefined
+      return resolved.profile !== undefined && resolved.profile.valid
         ? { ok: true, profile: toView(resolved.profile) }
-        : { ok: true, problem: resolved.problem ?? 'invalid bash path' }
+        : { ok: true, problem: resolved.problem ?? resolved.profile?.problem ?? 'invalid bash path' }
     })
   }
 

@@ -15,7 +15,7 @@ import {
   type CSSProperties,
   type ReactElement,
 } from 'react'
-import { createRowController, NOTICE_VERSION_OK, NOTICE_VERSION_OK_UNSAVED, type RowConfig } from './store.ts'
+import { createRowController, NOTICE_VERSION_OK, NOTICE_VERSION_OK_UNSAVED, type RowConfig, type RowState } from './store.ts'
 import type { SettingsScopeLike, Translate } from './types.ts'
 import { COMPAT_MODES, MSYSTEM_SETTINGS, stripMatchingQuotes } from '../shared/protocol.ts'
 import type { BashProfileView, MsystemSetting } from '../shared/protocol.ts'
@@ -138,6 +138,15 @@ function samePath(a: string, b: string): boolean {
   return a.replaceAll('/', '\\').toLowerCase() === b.replaceAll('/', '\\').toLowerCase()
 }
 
+/** Whether the success/notes notice is visible above the proven status area. */
+export function shouldShowNotice(state: Pick<RowState, 'notice' | 'problem' | 'error'>): boolean {
+  return state.notice !== undefined
+    && state.error === undefined
+    // A successful validation of an unsaved draft must remain visible even when
+    // the saved config still carries a problem; all other notices defer to it.
+    && (state.problem === undefined || state.notice === NOTICE_VERSION_OK_UNSAVED)
+}
+
 /** The compact row. */
 export function TerminalToolRow({ t, scope }: TerminalToolRowProps): ReactElement {
   const controller = useMemo(() => createRowController(scope), [scope])
@@ -185,6 +194,7 @@ export function TerminalToolRow({ t, scope }: TerminalToolRowProps): ReactElemen
    * would make a newly entered Git path invalid, and vice versa.
    */
   const applyManualPath = (): void => {
+    if (disabled) return
     const next = stripMatchingQuotes(draftPath)
     void controller.setConfig(next !== state.config.bashPath
       ? { bashPath: next, msystem: 'auto' }
@@ -251,7 +261,7 @@ export function TerminalToolRow({ t, scope }: TerminalToolRowProps): ReactElemen
         <select
           style={styles.select}
           value={compat}
-          disabled={!scopeReady || !state.writable || state.saving || state.validating}
+          disabled={disabled}
           aria-label={t('compat')}
           onChange={event => void controller.setConfig({ compat: event.target.value as RowConfig['compat'] })}
         >
@@ -289,10 +299,10 @@ export function TerminalToolRow({ t, scope }: TerminalToolRowProps): ReactElemen
               placeholder={t('pathPlaceholder')}
               aria-label={t('pathLabel')}
               spellCheck={false}
-              disabled={!scopeReady || !state.writable || state.saving || state.validating}
+              disabled={disabled}
               onChange={event => setDraftPath(event.target.value)}
               onKeyDown={(event) => {
-                if (event.key === 'Enter') applyManualPath()
+                if (event.key === 'Enter' && !event.nativeEvent.isComposing) applyManualPath()
               }}
             />
             <button style={styles.buttonPrimary} disabled={disabled} onClick={applyManualPath}>
@@ -316,7 +326,7 @@ export function TerminalToolRow({ t, scope }: TerminalToolRowProps): ReactElemen
             <select
               style={styles.select}
               value={state.config.msystem}
-              disabled={!scopeReady || !state.writable || state.saving || state.validating || state.effective?.flavor === 'git'}
+              disabled={disabled || state.effective?.flavor === 'git'}
               aria-label={t('msystem')}
               onChange={event => void controller.setConfig({ msystem: event.target.value as MsystemSetting })}
             >
@@ -339,7 +349,7 @@ export function TerminalToolRow({ t, scope }: TerminalToolRowProps): ReactElemen
             </span>
           </div>
 
-          {notice !== undefined && state.error === undefined && state.problem === undefined
+          {shouldShowNotice(state)
             ? <div style={styles.notice} role="status" aria-live="polite">{notice}</div>
             : null}
         </div>

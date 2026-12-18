@@ -46,6 +46,9 @@ export interface ToolResultLike {
 export interface ToolRuntimeLike {
   register(definition: unknown): () => void
   restrict(filter: { allow?: readonly string[]; deny?: readonly string[] }): () => void
+  /** Current visible tools for a scope; used to detect whether a preset offers a terminal at all. */
+  getAll?(scope?: unknown): readonly { readonly name?: string }[]
+  get?(name: string, scope?: unknown): unknown
 }
 
 /** Guidance registered by `ctx.tools.register` and shown while the tool is resolvable. */
@@ -296,7 +299,7 @@ export interface AgentContextLike {
 /** The host root context subset. */
 export interface HostContextLike {
   get(name: string): unknown
-  on(event: string, listener: (payload: unknown) => unknown): unknown
+  on(event: string, listener: (...args: unknown[]) => unknown): unknown
   inject?(services: readonly string[], callback: (ctx: HostContextLike) => void): unknown
   effect?(callback: () => (() => void) | void, label?: string): unknown
   logger?: LoggerLike
@@ -310,11 +313,6 @@ export interface ToolExecutionLike {
   readonly signal: AbortSignal
   /** Set by the dispatcher for a call on a non-local execution host. */
   readonly host?: unknown
-}
-
-/** The agent-preset registry (`ctx.agentPresets`), when composed in the agent scope. */
-export interface AgentPresetsLike {
-  composedPreset(ctx: unknown): string | undefined
 }
 
 /** A call card the external UI bridges render. */

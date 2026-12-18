@@ -39,6 +39,14 @@ test('truncation carries the spill path', () => {
   assert.equal(text, 'tail\n[output truncated; full output: C:\\tmp\\spill.log]')
 })
 
+test('an empty truncated stream starts with the notice (DSH 0.3 streamText)', () => {
+  const text = renderResult({
+    ...base,
+    stdout: { text: '', truncated: true, spillPath: 'C:\\tmp\\spill.log' },
+  })
+  assert.equal(text, '[output truncated; full output: C:\\tmp\\spill.log]')
+})
+
 test('compat note precedes the terminal marker so the pill still parses', () => {
   const value = { ...base, exitCode: 2, compat: true, sessionMode: 'workspace-write' }
   const text = renderResult(value)

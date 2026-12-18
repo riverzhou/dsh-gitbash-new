@@ -8,7 +8,7 @@
 import { createElement } from 'react'
 import { dictionaries, LOCALE_NS } from './locales.ts'
 import { TerminalToolRow } from './row.tsx'
-import { SETTINGS_NAMESPACE, stripMatchingQuotes } from '../shared/protocol.ts'
+import { COMPAT_MODES, MSYSTEM_SETTINGS, SETTINGS_NAMESPACE, stripMatchingQuotes } from '../shared/protocol.ts'
 import type { RowConfig } from './store.ts'
 import type {
   ConfigFormsLike,
@@ -32,8 +32,12 @@ export function decodeConfig(section: unknown): RowConfig | undefined {
   const record = section as Record<string, unknown>
   return {
     bashPath: typeof record.bashPath === 'string' ? stripMatchingQuotes(record.bashPath) : '',
-    msystem: (typeof record.msystem === 'string' ? record.msystem : 'auto') as RowConfig['msystem'],
-    compat: (typeof record.compat === 'string' ? record.compat : 'auto') as RowConfig['compat'],
+    msystem: (typeof record.msystem === 'string' && (MSYSTEM_SETTINGS as readonly string[]).includes(record.msystem)
+      ? record.msystem
+      : 'auto') as RowConfig['msystem'],
+    compat: (typeof record.compat === 'string' && (COMPAT_MODES as readonly string[]).includes(record.compat)
+      ? record.compat
+      : 'auto') as RowConfig['compat'],
   }
 }
 
@@ -192,3 +196,4 @@ export function apply(ctx: PluginClientContextLike): void {
  * consumes these; the browser bundle publishes them alongside `apply`.
  */
 export { createRowController, NOTICE_VERSION_OK, NOTICE_VERSION_OK_UNSAVED } from './store.ts'
+export { shouldShowNotice } from './row.tsx'

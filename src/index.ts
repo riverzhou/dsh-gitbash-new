@@ -1,9 +1,10 @@
 /**
  * dsh-gitbash host entry.
  *
- * Installs a per-agent `bash` tool that replaces the preset's `pwsh`, backed by
- * a selected Git for Windows / MSYS2 profile. See docs/DESIGN.md for the
- * platform constraint and the security model.
+ * Registers one plugin-scope `bash` tool with tool-owned guidance and
+ * reconciles each agent's `pwsh`/terminal policy, backed by a selected Git for
+ * Windows / MSYS2 profile. See docs/DESIGN.md for the platform constraint and
+ * the security model.
  */
 import { Config, readSettings } from './host/settings.ts'
 import { createDiscoveryCache } from './host/discover.ts'
@@ -91,23 +92,19 @@ export function apply(ctx: HostContextLike, config?: unknown): void {
     bashAvailable,
   })
 
-  registerRoutes(ctx, {
-    readSettings: settingsForSession,
-    cache,
-    settingsAvailable: () => true,
-    capability,
-    lastReplace: () => state.lastReplace,
-  })
-
   // One plugin-scope registration, inherited by every agent. Keeping bash out
   // of each agent's own tool layer lets preset/parent/subagent restrictions
   // filter it, and its `guidance` ties the prompt section to that visibility.
   const globalBash = registerGlobalBash({ host: ctx, settings: settingsForSession, cache })
   ctx.effect?.(() => globalBash.dispose, 'dsh-gitbash: global bash tool')
-  const ensured = globalBash.ensure()
-  diag(ensured.installed ? 'replace: global bash tool ready' : `replace: global bash tool pending: ${ensured.reason ?? 'unknown'}`)
+  try {
+    const ensured = globalBash.ensure()
+    diag(ensured.installed ? 'replace: global bash tool ready' : `replace: global bash tool pending: ${ensured.reason ?? 'unknown'}`)
+  } catch (error) {
+    diag(`replace: global bash tool ensure failed: ${messageOf(error)}`)
+  }
 
-  const dispose = registerReplacement({
+  const replacement = registerReplacement({
     host: ctx,
     settings: settingsForSession,
     cache,
@@ -121,7 +118,16 @@ export function apply(ctx: HostContextLike, config?: unknown): void {
       if (!attempt.applied) diag(`replace: skipped agent=${agent.id} reason=${attempt.reason ?? 'unknown'}`)
     },
   })
-  ctx.effect?.(() => dispose, 'dsh-gitbash: agent/created listener')
+  ctx.effect?.(() => replacement, 'dsh-gitbash: agent reconciliation')
+
+  registerRoutes(ctx, {
+    readSettings: settingsForSession,
+    cache,
+    settingsAvailable: () => true,
+    capability,
+    lastReplace: () => state.lastReplace,
+    onSync: replacement.sync,
+  })
 }
 
 /** One-line error text. */

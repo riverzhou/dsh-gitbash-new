@@ -41,5 +41,6 @@ test('a throwing volatile getter falls back instead of breaking the agent', () =
     msystem: { get() { throw new Error('disposed') } },
     compat: { get() { throw new Error('disposed') } },
   })
-  assert.deepEqual(settings, { bashPath: '', msystem: 'auto', compat: 'auto' })
+  // A failed compat read must fail closed: never silently turn strict into auto.
+  assert.deepEqual(settings, { bashPath: '', msystem: 'auto', compat: 'strict' })
 })

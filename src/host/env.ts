@@ -5,7 +5,8 @@
  * both end up executing the same `bash.exe` filename. These helpers are pure
  * (except for `os`/`path`), so they are unit-testable without DSH.
  */
-import { existsSync, statSync } from 'node:fs'
+import { existsSync } from 'node:fs'
+import { stat as statAsync } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { normalize, resolve, sep } from 'node:path'
 import { stripMatchingQuotes } from '../shared/protocol.ts'
@@ -215,12 +216,25 @@ function isPosixAbsolute(path: string): boolean {
  * @returns the absolute Windows directory, normalized.
  * @throws BashPathError when the directory does not exist or cannot be mapped.
  */
-export function resolveWorkdir(requested: string | undefined, sessionCwd: string | undefined): string {
+export async function resolveWorkdir(
+  requested: string | undefined,
+  sessionCwd: string | undefined,
+  signal?: AbortSignal,
+): Promise<string> {
   if (requested === undefined || requested.trim().length === 0) {
     const base = sessionCwd !== undefined && sessionCwd.length > 0 ? sessionCwd : process.cwd()
-    return assertDirectory(base)
+    return assertDirectory(base, signal)
   }
   const value = stripMatchingQuotes(requested)
+  // Model-supplied UNC/device paths can block host event-loop filesystem calls
+  // on unreachable SMB servers. Only local drive-absolute or relative paths
+  // are accepted here; a host-selected UNC session cwd still works without an
+  // explicit `workdir` override.
+  if (/^[\\/]{2}/.test(value)) {
+    throw new BashPathError(
+      `workdir ${JSON.stringify(value)} uses a UNC or device path; use a local drive path such as C:\\... or a path relative to the session cwd`,
+    )
+  }
   if (/^[a-zA-Z]:/.test(value) && !isWindowsAbsolute(value)) {
     throw new BashPathError(
       `workdir ${JSON.stringify(value)} is drive-relative; use an absolute path such as C:\\... or a path relative to the session cwd`,
@@ -242,22 +256,45 @@ export function resolveWorkdir(requested: string | undefined, sessionCwd: string
     const base = sessionCwd !== undefined && sessionCwd.length > 0 ? sessionCwd : process.cwd()
     windows = resolve(base, value)
   }
-  return assertDirectory(windows)
+  return assertDirectory(windows, signal)
 }
 
-/** Normalize and require an existing directory. */
-function assertDirectory(path: string): string {
-  const absolute = normalize(path)
+/** Normalize and asynchronously require an existing directory, honoring cancellation. */
+async function assertDirectory(rawPath: string, signal?: AbortSignal): Promise<string> {
+  if (signal?.aborted) signal.throwIfAborted()
+  const absolute = normalize(rawPath)
+  let onAbort: (() => void) | undefined
+  const stat = statAsync(absolute)
   try {
-    if (!existsSync(absolute)) {
-      throw new BashPathError(`workdir does not exist: ${absolute}`)
+    let info
+    if (signal !== undefined) {
+      let aborted: Promise<never>
+      aborted = new Promise<never>((_, reject) => {
+        onAbort = () => {
+          try {
+            signal.throwIfAborted()
+          } catch (error) {
+            reject(error)
+          }
+        }
+        signal.addEventListener('abort', onAbort, { once: true })
+      })
+      info = await Promise.race([stat, aborted])
+    } else {
+      info = await stat
     }
-    if (!statSync(absolute).isDirectory()) {
+    if (!info.isDirectory()) {
       throw new BashPathError(`workdir is not a directory: ${absolute}`)
     }
   } catch (error) {
+    if (signal?.aborted) signal.throwIfAborted()
     if (error instanceof BashPathError) throw error
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      throw new BashPathError(`workdir does not exist: ${absolute}`)
+    }
     throw new BashPathError(`workdir is not accessible: ${absolute}: ${error instanceof Error ? error.message : String(error)}`)
+  } finally {
+    if (onAbort !== undefined) signal?.removeEventListener('abort', onAbort)
   }
   return absolute
 }

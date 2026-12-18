@@ -12,6 +12,7 @@ import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { satisfies } from 'semver'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const manifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
@@ -40,7 +41,7 @@ test('web client half and npm entry points are declared', () => {
 
 test('release identity and shipped files are pinned', () => {
   assert.equal(manifest.name, '@riverzh/dsh-gitbash')
-  assert.equal(manifest.version, '0.3.0')
+  assert.equal(manifest.version, '0.3.1')
   assert.equal(manifest.license, 'GPL-3.0-only')
   assert.equal(manifest.publishConfig?.access, 'public')
   for (const required of [
@@ -60,6 +61,20 @@ test('dsh range targets the 0.3.0-rc.4 baseline and is parseable by compatcheck'
 
 test('node range follows the DSH 0.3.0 workspace requirement', () => {
   assert.equal(manifest.engines.node, '^24.22.3 || >=26.13.1')
+})
+
+test('runtime ranges follow DSH loader semver semantics (prereleases participate)', () => {
+  const dsh = { includePrerelease: true }
+  assert.equal(satisfies('0.3.0-rc.4', manifest.engines.dsh, dsh), true)
+  assert.equal(satisfies('0.3.0', manifest.engines.dsh, dsh), true)
+  assert.equal(satisfies('0.3.9', manifest.engines.dsh, dsh), true)
+  assert.equal(satisfies('0.3.1-rc.1', manifest.engines.dsh, dsh), true)
+  assert.equal(satisfies('0.4.0-rc.1', manifest.engines.dsh, dsh), false)
+  assert.equal(satisfies('0.4.0', manifest.engines.dsh, dsh), false)
+  assert.equal(satisfies('24.22.3', manifest.engines.node), true)
+  assert.equal(satisfies('26.13.1', manifest.engines.node), true)
+  assert.equal(satisfies('24.21.0', manifest.engines.node), false)
+  assert.equal(satisfies('25.0.0', manifest.engines.node), false)
 })
 
 test('client toolchain and shared schemastery track the running DSH', () => {

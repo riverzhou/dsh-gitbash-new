@@ -409,3 +409,107 @@ test('malformed lastReplace/shellSandboxMode state is rejected instead of crashi
   assert.equal(second.store.getState().status, 'error')
   stop2()
 })
+
+test('a successful draft Test remains visible while the saved profile still has a problem', async () => {
+  const client = loadClient()
+  client.setFetch(async (url) => {
+    if (url.endsWith('/state')) {
+      return response({ ...VIEW, bashPath: String.raw`C:\Missing\bash.exe`, effective: undefined, problem: 'saved path is invalid' })
+    }
+    return response({ ok: true, profile })
+  })
+  const controller = client.exports.createRowController(fakeScope())
+  const stop = controller.start()
+  await tick()
+  await controller.validate(profile.path)
+  const state = controller.store.getState()
+  assert.equal(state.problem, 'saved path is invalid')
+  assert.equal(state.notice, client.exports.NOTICE_VERSION_OK_UNSAVED)
+  assert.equal(state.error, undefined)
+  assert.equal(client.exports.shouldShowNotice(state), true)
+  assert.equal(client.exports.shouldShowNotice({ notice: 'network error', problem: 'saved path is invalid' }), false)
+  assert.equal(client.exports.shouldShowNotice({ notice: 'network error', problem: undefined }), true)
+  stop()
+})
+
+test('malformed validate responses never claim success or overwrite the effective profile', async () => {
+  for (const payload of [
+    { ok: true },
+    { ok: true, problem: 42 },
+    { ok: true, profile: null },
+    { ok: true, problem: 'bad', profile },
+    { ok: true, profile: { ...profile, valid: false, problem: 'not a GNU bash build' } },
+  ]) {
+    const client = loadClient()
+    client.setFetch(async (url) => url.endsWith('/state') ? response(VIEW) : response(payload))
+    const controller = client.exports.createRowController(fakeScope())
+    const stop = controller.start()
+    await tick()
+    const before = controller.store.getState().effective
+    await controller.validate(profile.path)
+    const state = controller.store.getState()
+    assert.equal(state.status, 'ready')
+    assert.match(state.error, /unexpected \/validate response/)
+    assert.equal(state.notice, undefined)
+    assert.equal(state.effective, before)
+    stop()
+  }
+})
+
+test('an older overlapping save failure cannot overwrite a newer successful save', async () => {
+  const client = loadClient()
+  const mutations = []
+  const scope = fakeScope()
+  scope.mutate = ops => new Promise(resolve => { mutations.push({ ops, resolve }) })
+  client.setFetch(async (url) => url.endsWith('/state') ? response(VIEW) : response({ ok: true }))
+  const controller = client.exports.createRowController(scope)
+  const stop = controller.start()
+  await tick()
+  const first = controller.setConfig({ compat: 'strict' })
+  await tick()
+  const second = controller.setConfig({ compat: 'auto' })
+  await tick()
+  assert.equal(mutations.length, 2)
+  mutations[1].resolve(true)
+  await second
+  mutations[0].resolve(false)
+  await first
+  const state = controller.store.getState()
+  assert.equal(state.config.compat, 'auto')
+  assert.equal(state.error, undefined)
+  assert.equal(state.saving, false)
+  stop()
+})
+
+test('required /state fields are rejected when their primitive shape is malformed', async () => {
+  for (const malformed of [
+    { ...VIEW, bashPath: {} },
+    { ...VIEW, settingsAvailable: 'yes' },
+    { ...VIEW, msystem: 7 },
+    { ...VIEW, compat: [] },
+    { ...VIEW, namespace: null },
+    { ...VIEW, msystem: 'bogus' },
+    { ...VIEW, compat: 'yolo' },
+    { ...VIEW, candidates: [{ ...profile, flavor: 'bogus' }] },
+    { ...VIEW, lastReplace: { applied: true, at: 'yesterday' } },
+  ]) {
+    const client = loadClient()
+    client.setFetch(async () => response(malformed))
+    const controller = client.exports.createRowController(fakeScope())
+    const stop = controller.start()
+    await tick()
+    assert.match(controller.store.getState().error, /unexpected \/state response/)
+    stop()
+  }
+
+  const client = loadClient()
+  client.setFetch(async (url) => url.endsWith('/discover')
+    ? response({ ok: true, candidates: [], notes: [7] })
+    : response(VIEW))
+  const controller = client.exports.createRowController(fakeScope())
+  const stop = controller.start()
+  await tick()
+  await controller.discover()
+  assert.match(controller.store.getState().error, /unexpected \/discover response/)
+  stop()
+})

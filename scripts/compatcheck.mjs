@@ -15,17 +15,19 @@
  */
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
+import { satisfies, valid, validRange } from 'semver'
+
+// Electron-as-Node exposes `.asar` paths as virtual directories. This script
+// reads the archive bytes itself, so disable that virtualization first.
+if (process.versions.electron !== undefined) process.noAsar = true
 
 /** Runtime range derived from this package's own `engines.dsh` (single source). */
 const pluginManifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
 const dshRange = pluginManifest.engines?.dsh
-const rangeMatch = typeof dshRange === 'string' ? /^(\^|>=)\s*(\S+)$/.exec(dshRange.trim()) : null
-if (rangeMatch === null) {
-  console.error(`compatcheck: package.json engines.dsh must be a "^x.y.z" or ">=x.y.z" range; got ${JSON.stringify(dshRange)}`)
+if (typeof dshRange !== 'string' || validRange(dshRange) === null) {
+  console.error(`compatcheck: package.json engines.dsh must be a valid semver range; got ${JSON.stringify(dshRange)}`)
   process.exit(1)
 }
-const MINIMUM_DSH = rangeMatch[2]
-const RANGE_OPERATOR = rangeMatch[1]
 
 const argv = process.argv.slice(2)
 const requireApp = argv.includes('--require')
@@ -98,61 +100,6 @@ function bundleText(directory) {
   const files = filesUnder(directory).filter(path => path.endsWith('.js'))
   if (files.length === 0) return undefined
   return files.map(path => fileOf(path) ?? '').join('\n')
-}
-
-/** Split a semver string into numeric core and prerelease identifiers. */
-function parseVersion(value) {
-  const match = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+.*)?$/.exec(value)
-  if (match === null) return undefined
-  return {
-    core: [Number(match[1]), Number(match[2]), Number(match[3])],
-    prerelease: match[4] === undefined ? [] : match[4].split('.'),
-  }
-}
-
-/** semver precedence comparison (numeric identifiers sort below alphanumeric). */
-function comparePrerelease(a, b) {
-  if (a.length === 0 && b.length === 0) return 0
-  if (a.length === 0) return 1
-  if (b.length === 0) return -1
-  for (let index = 0; index < Math.max(a.length, b.length); index += 1) {
-    const left = a[index]
-    const right = b[index]
-    if (left === undefined) return -1
-    if (right === undefined) return 1
-    const leftNumeric = /^\d+$/.test(left)
-    const rightNumeric = /^\d+$/.test(right)
-    if (leftNumeric && rightNumeric) {
-      const difference = Number(left) - Number(right)
-      if (difference !== 0) return difference < 0 ? -1 : 1
-    } else if (leftNumeric !== rightNumeric) {
-      return leftNumeric ? -1 : 1
-    } else if (left !== right) {
-      return left < right ? -1 : 1
-    }
-  }
-  return 0
-}
-
-/** Compare two valid semver strings. */
-function compareVersions(a, b) {
-  for (let index = 0; index < 3; index += 1) {
-    if (a.core[index] !== b.core[index]) return a.core[index] < b.core[index] ? -1 : 1
-  }
-  return comparePrerelease(a.prerelease, b.prerelease)
-}
-
-/** Whether a parsed version satisfies the supported floor/caret range forms. */
-function satisfiesRange(current, minimum, operator) {
-  if (compareVersions(current, minimum) < 0) return false
-  if (operator === '>=') return true
-  const [major, minor, patch] = minimum.core
-  const upper = major > 0
-    ? { core: [major + 1, 0, 0], prerelease: ['0'] }
-    : minor > 0
-      ? { core: [0, minor + 1, 0], prerelease: ['0'] }
-      : { core: [0, 0, patch + 1], prerelease: ['0'] }
-  return compareVersions(current, upper) < 0
 }
 
 const checks = [
@@ -315,29 +262,26 @@ const runtimeManifest = fileOf('dsh/node_modules/@deepseek-ai/dsh/package.json')
 let runtimeVersion
 let runtimePackage
 if (runtimeManifest === undefined) {
-  console.error('FAIL missing bundle: dsh/package.json')
+  console.error('FAIL missing bundle: dsh/node_modules/@deepseek-ai/dsh/package.json')
   failed = true
 } else {
   try {
     runtimePackage = JSON.parse(runtimeManifest)
     runtimeVersion = runtimePackage.version
   } catch {
-    console.error('FAIL dsh/package.json is not valid JSON')
+    console.error('FAIL dsh/node_modules/@deepseek-ai/dsh/package.json is not valid JSON')
     failed = true
   }
 }
 
-const minimum = parseVersion(MINIMUM_DSH)
-if (minimum === undefined) {
-  console.error(`compatcheck: package.json engines.dsh floor is not valid semver: ${JSON.stringify(MINIMUM_DSH)}`)
-  process.exit(1)
-}
-if (typeof runtimeVersion === 'string') {
-  const current = parseVersion(runtimeVersion)
-  if (current === undefined) {
-    console.error(`FAIL dsh runtime version is not semver: ${JSON.stringify(runtimeVersion)}`)
+if (runtimePackage !== undefined) {
+  if (typeof runtimeVersion !== 'string' || valid(runtimeVersion) === null) {
+    console.error(`FAIL dsh runtime version is missing or not semver: ${JSON.stringify(runtimeVersion)}`)
     failed = true
-  } else if (!satisfiesRange(current, minimum, RANGE_OPERATOR)) {
+  // DSH's loader evaluates engines.dsh with includePrerelease: true (see
+  // app-boot plugin-compatibility), so the next DSH prerelease must pass here
+  // too instead of causing a false incompatibility.
+  } else if (!satisfies(runtimeVersion, dshRange, { includePrerelease: true })) {
     console.error(`FAIL dsh runtime ${runtimeVersion} does not satisfy the plugin range ${JSON.stringify(dshRange)}`)
     failed = true
   } else {
@@ -346,11 +290,21 @@ if (typeof runtimeVersion === 'string') {
 }
 
 if (runtimePackage !== undefined) {
-  if (runtimePackage.engines?.node !== pluginManifest.engines?.node) {
-    console.error(`FAIL plugin engines.node ${JSON.stringify(pluginManifest.engines?.node)} differs from DSH ${JSON.stringify(runtimePackage.engines?.node)}`)
+  const pluginNodeRange = pluginManifest.engines?.node
+  if (typeof pluginNodeRange !== 'string' || validRange(pluginNodeRange) === null) {
+    console.error(`FAIL plugin engines.node is not a valid semver range: ${JSON.stringify(pluginNodeRange)}`)
+    failed = true
+  } else if (runtimePackage.engines?.node !== pluginNodeRange) {
+    console.error(`FAIL plugin engines.node ${JSON.stringify(pluginNodeRange)} differs from DSH ${JSON.stringify(runtimePackage.engines?.node)}`)
+    failed = true
+  } else if (!satisfies(process.versions.node, pluginNodeRange)) {
+    console.error(
+      `FAIL current Node ${process.versions.node} does not satisfy ${JSON.stringify(pluginNodeRange)}; `
+      + "run compatcheck with DSH's bundled Node (ELECTRON_RUN_AS_NODE=1 \"$DSH_NODE_EXECUTABLE\") or an upgraded Node",
+    )
     failed = true
   } else {
-    console.log(`ok   node engine matches DSH (${pluginManifest.engines.node})`)
+    console.log(`ok   current Node ${process.versions.node} satisfies DSH engines.node (${pluginNodeRange})`)
   }
   const runtimeSchema = runtimePackage.dependencies?.['@deepseek-ai/schemastery']
   if (runtimeSchema !== pluginManifest.dependencies?.['@deepseek-ai/schemastery']) {

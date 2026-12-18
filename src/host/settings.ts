@@ -39,7 +39,7 @@ export function normalizeBashPath(value: string): string {
 }
 
 /** Read a volatile field; plain values are accepted for unit tests. */
-function readField<T>(value: unknown, fallback: T): T {
+function readField<T>(value: unknown, fallback: T, failureFallback: T = fallback): T {
   try {
     if (value !== null && typeof value === 'object' && typeof (value as VolatileLike<T>).get === 'function') {
       const current = (value as VolatileLike<T>).get()
@@ -48,8 +48,9 @@ function readField<T>(value: unknown, fallback: T): T {
     return value === undefined || value === null ? fallback : (value as T)
   } catch {
     // A disposed or half-initialized volatile reference must not break agent
-    // creation; the schema default is the only safe fallback.
-    return fallback
+    // creation. For `compat`, a read failure must not silently downgrade an
+    // intended strict deployment into unconfined auto compatibility.
+    return failureFallback
   }
 }
 
@@ -85,6 +86,8 @@ export function readSettings(config: unknown): TerminalToolSettings {
   return resolveSettings({
     bashPath: readField(record.bashPath, SETTINGS_DEFAULTS.bashPath),
     msystem: readField(record.msystem, SETTINGS_DEFAULTS.msystem),
-    compat: readField(record.compat, SETTINGS_DEFAULTS.compat),
+    // Default auto only when the field is genuinely absent; a throwing volatile
+    // getter fails closed to strict.
+    compat: readField(record.compat, SETTINGS_DEFAULTS.compat, 'strict'),
   })
 }

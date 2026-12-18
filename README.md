@@ -11,10 +11,11 @@ escalation, terminal cards, PTC and `meta.cwd`.
 This is the complete user manual and reference. It covers installation, daily
 usage, the security model, settings, troubleshooting and development.
 
-> **DSH 0.3.0-rc.4 baseline (`^0.3.0-rc.4`).** Windows 10/11 only. The plugin
-> registers one plugin-scope `bash` tool with tool-owned guidance; per-agent
-> `pwsh` hiding respects preset/subagent restrictions. Settings changes apply to
-> the next tool call.
+> **DSH 0.3.0-rc.4 baseline (`^0.3.0-rc.4`), plugin 0.3.1.** Windows 10/11 only.
+> The plugin registers one plugin-scope `bash` tool with tool-owned guidance and
+> reconciles each agent's visible tool surface: terminal presets hide `pwsh`;
+> presets without a terminal explicitly deny the inherited `bash`. Preset
+> switches, settings changes and pending agents re-sync automatically.
 
 ---
 
@@ -40,13 +41,16 @@ usage, the security model, settings, troubleshooting and development.
 
 ## What you get
 
-- **One `bash`, no `pwsh`** in the model tool catalogue: a single plugin-scope
-  `bash` registration with `ctx.tools`-owned guidance replaces pwsh; per-agent
-  `tools.restrict({ deny: ['pwsh'] })` hides the PowerShell tool and its prompt
-  section. Preset, parent and subagent allow/deny filters still apply to bash
-  because it is inherited rather than registered in each agent's own layer. The
-  built-in `chat` preset is left untouched, and live agents are retrofitted
-  when the plugin is enabled.
+- **One `bash`, scoped to terminal presets**: a single plugin-scope registration
+  with `ctx.tools`-owned guidance replaces pwsh where the preset actually
+  offered `pwsh` (or PTC `run_code`). Those agents get
+  `tools.restrict({ deny: ['pwsh'] })` and a retired prompt shadow. A preset
+  with no terminal tool — the built-in `chat` or a custom Web-only preset —
+  gets `restrict({ deny: ['bash'] })`, so the global tool never widens its
+  policy. Preset, parent and subagent allow/deny filters still apply because
+  bash is inherited. `agent-preset/selected` re-evaluates a changed preset,
+  pending agents retry after settings/discovery changes, and live agents are
+  reconciled when the plugin is enabled.
 - **Two shell families, one selector**: Git for Windows (default priority) or
   MSYS2 (`UCRT64`, `MINGW64`, `CLANG64`, `CLANGARM64`, `MINGW32`, `MSYS`).
   Discovery reads the registry, `where.exe`, PATH and the usual install roots,
@@ -79,14 +83,14 @@ usage, the security model, settings, troubleshooting and development.
   runs bash unconfined and labels the result with `[compat: ...]`, `read-only`
   refuses, and `strict` allows only `danger-full-access`. See
   [Security model](#security-model-read-this-first).
-- **Verified on DSH 0.3.0-rc.4**: 150 unit/integration tests (including real
-  `ToolsService` restriction contracts and a real React 19 render),
+- **Verified on DSH 0.3.0-rc.4, plugin 0.3.1**: 178 unit/integration tests
+  (including real `ToolsService` restriction and dynamic-schema contracts, a
+  real React 19 render, apply wiring and environment-scrub canaries),
   `selftest` 14 checks, and 13 deployed contract bundle groups. A fresh isolated
-  DSH 0.3.0-rc.4 profile with this plugin ran a live Git Bash call
-  (`MINGW64`), a background job with exit code 3, a 200 ms timeout promotion,
-  assembled a model request with `bash` and no `pwsh`, and rendered the updated
-  settings row in headless Chromium without console errors. Earlier 0.2.x
-  evidence remains in [docs/SMOKE.md](docs/SMOKE.md).
+  DSH 0.3.0-rc.4 profile ran a live Git Bash call (`MINGW64`), a background job
+  with exit code 3, assembled guidance with no `pwsh` prompt, and rendered both
+  light/dark plus expanded settings in Chinese and English with real Chromium.
+  Earlier 0.2.x evidence remains in [docs/SMOKE.md](docs/SMOKE.md).
 
 ---
 
@@ -140,7 +144,7 @@ Reopen DSH, then hard-refresh the Web UI (`Ctrl+Shift+R`).
 ### From npm (published)
 
 ```bat
-%DSH_CLI% plugin --profile desktop add @riverzh/dsh-gitbash@0.3.0
+%DSH_CLI% plugin --profile desktop add @riverzh/dsh-gitbash@0.3.1
 ```
 
 Use `@riverzh/dsh-gitbash@latest` for the newest release.
@@ -187,7 +191,7 @@ When both are present they compete for the same model-visible `bash` name and
 2. Open **Settings → General → Terminal tool (Git Bash / MSYS2)**.
 3. Leave **Shell** at **Auto (recommended)**, or pick a specific Git/MSYS2
    profile.
-4. Keep **Compatibility** at **Compatibility mode (recommended)** unless you
+4. Keep **Compat** at **Compatibility (recommended)** unless you
    want strict mode.
 5. Start a session (or use an existing one after the plugin reload) and ask the
    model to run something:
@@ -195,17 +199,23 @@ When both are present they compete for the same model-visible `bash` name and
 6. Confirm the model calls `bash` (not `pwsh`) and the result carries the
    expected cwd.
 
-The settings row on DSH `0.3.0-rc.4` (2026-12-18):
+The settings row on DSH `0.3.0-rc.4` with plugin 0.3.1, captured from an
+isolated profile in real headless Chromium (2026-12-18). The screenshots are
+cropped to the settings dialog only, so no sidebar/account data is included.
+The Chinese README shows the Chinese UI; these are the English UI captures:
 
-![Settings row, dark theme](docs/images/settings-row-0.3.0.png)
+![Settings row, light theme, English](docs/images/settings-row-0.3.1-en-light.png)
+![Settings row, dark theme, English](docs/images/settings-row-0.3.1-en-dark.png)
+![Advanced and diagnostics expanded, English](docs/images/settings-row-0.3.1-en-advanced.png)
 
 The Shell, Compatibility and MSYS2-environment controls use the current DSH
 label/surface tokens (`--dsw-alias-label-primary`, `--dsw-alias-bg-layer-1/2`,
-`--dsw-alias-border-l2`, `--dsw-alias-state-error-primary`). Historical 0.2.x
-light/dark and open-list captures remain in `docs/images/` for comparison.
-
-![Shell dropdown in dark theme](docs/images/settings-dropdown-dark.png)
-![Shell dropdown in light theme](docs/images/settings-dropdown-light.png)
+`--dsw-alias-border-l2`, `--dsw-alias-state-error-primary`). The matched
+Chinese captures are `docs/images/settings-row-0.3.1-zh-{light,dark,advanced}.png`.
+All 12 earlier screenshots (8 with account/workspace data and 4 outdated UI
+captures, including one 0.3.0 capture) were removed from the current tree and the 0.3.1 package; the
+historical smoke paragraphs remain. Older commits and already-published 0.2.x
+npm tarballs still contain them (no history rewrite or unpublish was done).
 
 ---
 
@@ -231,7 +241,9 @@ The plugin therefore makes the trade-off **explicit**:
   otherwise.
 - The plugin never silently widens permissions. The warning is always in the
   settings row, the tool description and the system prompt; every unconfined
-  result also carries the `[compat: ...]` note.
+  result under `workspace-write` also carries the `[compat: ...]` note.
+  (`danger-full-access` is already the unconfined mode, so it reports
+  `sandbox.mode=danger-full-access` but adds no compatibility tail note.)
 - `read-only` deliberately refuses rather than breaking the read-only promise.
 - `strict` is for security-sensitive users: bash is available only under
   `danger-full-access`.
@@ -295,6 +307,10 @@ bash, `pwd` is the MSYS POSIX form (for example `/d/project`).
 - Other POSIX absolute paths (for example `/home/...`) are refused rather than
   guessed, because the Windows mapping is ambiguous. Drive-relative forms such
   as `C:foo` or `C:` are refused too; use `C:\...` or a relative path.
+- UNC/device paths such as `\\server\share`, `\\?\...` and `//server/share`
+  are refused for explicit `workdir` values (model-supplied paths must not
+  block the host on synchronous network I/O). Directory checks are async and
+  honor cancellation; an explicit path is still a local drive path or relative.
 - Prefer POSIX paths inside commands; use `$VAR` and `${VAR:?}` instead of
   PowerShell syntax.
 
@@ -339,12 +355,14 @@ asking; on DSH 0.3 an escalation field the composition does not advertise is a
 - A DSH subagent inherits the parent's tool layer. The plugin registers `bash`
   once on its plugin scope and uses `tools.register`'s tool-owned guidance, so
   parent/preset/subagent `tools.restrict({ allow/deny })` filters can hide or
-  keep bash. It no longer registers a fresh agent-local bash that would bypass
-  those filters. The built-in `chat` preset (which intentionally permits only
-  web tools) is skipped.
+  keep bash. It never registers a fresh agent-local bash that would bypass
+  those filters. The plugin checks the agent's visible tool names before
+  replacing: it hides `pwsh` (and retires its prompt) only when `pwsh` or PTC
+  `run_code` was present. A terminal-less preset such as the built-in `chat`
+  gets an explicit `deny:['bash']`; switching presets re-runs that decision.
 - The child runs its own bash calls in its own session; the parent receives a
-  subagent card/notice and the header shows `1 subagent`. Use **View subagent**
-  to inspect the child conversation.
+  subagent card/notice; DSH 0.3 lists subagents in the **Session panel**. Use
+  **View subagent** there to inspect the child conversation.
 - PTC (`run_code`) sees the same `bash` tool; the plugin supplies presenters and
   `presentationMeta.cwd`. The Web UI derives terminal cards from the tool name,
   arguments, result markers and `meta.cwd`.
@@ -410,14 +428,20 @@ This was a real-machine bug: before normalization, a Git profile reported
 
 ### Discovery order
 
-1. The configured `bashPath` + `msystem` (highest priority; invalid means a
-   clear error, not a silent fallback).
-2. Git registry `InstallPath` (`HKLM` / `HKCU`).
-3. Known roots: Git (Program Files, LocalAppData, `C:\Git`, `D:\Git`), MSYS2
-   (`C:\msys64`, `D:\msys64`, LocalAppData, `C:\msys32`), Cygwin
-   (`C:\cygwin64`, `C:\cygwin`).
-4. `where git` (derive the root from `git.exe`) and `where bash`.
-5. `bash.exe` / `git.exe` on `PATH`.
+The scanner **collects** install roots in this order: the configured
+`bashPath` root → Git registry `InstallPath` (`HKLM` / `HKCU`) → `where git`
+(derive the root from `git.exe`) → `where bash` → known roots (Git:
+Program Files, LocalAppData, `C:\Git`, `D:\Git`; MSYS2: `C:\msys64`,
+`D:\msys64`, LocalAppData, `C:\msys32`; Cygwin: `C:\cygwin64`, `C:\cygwin`) →
+`bash.exe` / `git.exe` on `PATH`.
+
+The final candidate list is **sorted separately** (not in collection order):
+Git first, then MSYS2 environments UCRT64 → MINGW64 → CLANG64 → CLANGARM64 →
+MINGW32 → MSYS, then Cygwin; within one flavour/environment valid profiles
+before invalid ones, then by path. The recommendation is the first valid
+candidate in that order. An explicitly configured `bashPath` stays highest
+priority; if it is invalid the row reports the error instead of silently
+falling back to a discovered profile.
 
 WSL is excluded: `System32\bash.exe`, `Sysnative`, `WindowsApps`, `\\wsl$`
 and `wsl.exe` are never candidates. Version probing runs only on **Refresh** or
@@ -433,10 +457,10 @@ is intentionally small:
 - **Shell** — `Auto (recommended)`, Git for Windows, or a specific MSYS2
   environment. Selecting an entry writes both the path and `msystem`.
 - **Refresh** — rescans roots and probes `bash --version` for versions/badges.
-- **Compatibility** — compatibility mode or strict mode; the one-line red
+- **Compat** — compatibility mode or strict mode; the one-line red
   warning explains the current trade-off.
 - **Advanced & diagnostics** — manual path, **Use this path**, **Reset to auto**,
-  **Test**, MSYS2 environment, and platform / sandbox mode / background jobs /
+  **Test**, MSYS2 environment, and platform / sandbox capability / background jobs /
   last replacement. Applying a changed manual path resets `msystem` to `auto`
   in the same write, so a Git path is never validated against a stale MSYS2
   environment (and vice versa); the MSYS2 environment control is disabled while
@@ -465,8 +489,9 @@ Configuration is stored in the profile's `cordis.patch.yml`:
 - Settings are read for every tool call: a save applies to subsequent bash
   calls in existing and new sessions. The profile/compatibility also follows
   changes made by editing the form; no session restart is required. A manual
-  `cordis.patch.yml` edit still needs a DSH restart. Live agents are also
-  retrofitted when this plugin is enabled or reloaded.
+  `cordis.patch.yml` edit still needs a DSH restart. Live agents are reconciled
+  when this plugin is enabled or reloaded, and pending agents retry after a
+  settings save or discovery refresh.
 - The settings form is the normal path; hand-editing the patch also works but
   requires a DSH restart.
 
@@ -488,8 +513,8 @@ shows the Windows cwd.
 ### Run a long-lived server
 
 Ask the model to start it with `run_in_background: true`, then collect logs
-with `job_output` and stop it with `job_kill`. The session header shows the
-background-task badge.
+with `job_output` and stop it with `job_kill`. DSH 0.3's **Session panel**
+shows the background task (and subagent entries).
 
 ### Use an MSYS2 toolchain
 
@@ -502,8 +527,9 @@ background-task badge.
 ### Let a subagent do the work
 
 Ask the parent to use `subagent` with a child prompt that runs a bash command.
-The child has its own `bash`; the parent receives the child report and the
-session shows a subagent card. Use **View subagent** to inspect the child.
+The child inherits the plugin-scope `bash` when its tool filter allows it; the
+parent receives the child report and the Session panel shows a subagent entry.
+Use **View subagent** to inspect the child.
 
 ### Fix “the Git session says UCRT64”
 
@@ -540,9 +566,9 @@ UCRT64, you are probably running an older plugin build or a stale session.
 
 - **Plugin log**: `%TEMP%\dsh-gitbash.log` (typically
   `C:\Users\<you>\AppData\Local\Temp\dsh-gitbash.log`). One line per event:
-  `apply`, capability probing, `replace: applied ...` or
-  `replace: registered global bash tool`, `replace: applied ...`, or
-  `skipped ...`.
+  `apply`, capability probing, `replace: registered global bash tool profile=...`,
+  `replace: global bash tool ready`, `replace: applied agent=...` or
+  `replace: skipped agent=...`.
 - **Settings state**: `/api/dsh-gitbash/state` (authenticated), used by the
   row; `/discover` and `/validate` are also available to the client. They are
   not a public unauthenticated API.
@@ -554,9 +580,13 @@ UCRT64, you are probably running an older plugin build or a stale session.
   and Client packages with the strings this plugin depends on, including DSH
   0.3's `ToolArgsError` / `ToolContextUnavailableError` /
   `SandboxEscalationError` / `WorkingDirectoryError` / `ShellEnvError` messages,
-  `JobError` / `SubprocessError` code lists, and current theme tokens. Use
-  `node scripts/compatcheck.mjs --require` as a release gate (a missing
-  `app.asar` otherwise skips with exit 0).
+  `JobError` / `SubprocessError` code lists, and current theme tokens. It uses
+  standard `semver` with `includePrerelease: true` for the DSH range (mirroring
+  DSH's loader), default semver for the Node range, and checks the
+  **currently running Node** against `engines.node`. On this machine system
+  Node v24.21.0 is below the plugin floor, so use the DSH-bundled Node:
+  `ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" scripts/compatcheck.mjs --require`.
+  A missing `app.asar` otherwise skips with exit 0.
 
 For a full real-machine transcript, see [docs/SMOKE.md](docs/SMOKE.md).
 
@@ -575,14 +605,20 @@ For a full real-machine transcript, see [docs/SMOKE.md](docs/SMOKE.md).
   preset's `pwsh` and the settings row shows the missing capability.
 - `bash` is registered once on the plugin scope with `guidance: { section:
   'tool:bash', order: 'TOOL_BASH', retirement: ... }`; `ctx.tools.register`
-  renders that guidance only while the viewing scope resolves bash. Each agent
-  only gets `restrict({ deny: ['pwsh'] })` plus a scoped `tool:pwsh` prompt
-  shadow. This is why preset and subagent restrictions remain effective.
+  renders that guidance only while the viewing scope resolves bash. Its
+  `description`/`parameters` are live getters so jobs/shell capability changes
+  update the model-facing schema; `execute` re-reads settings/profile. Each
+  terminal-preset agent gets `restrict({ deny: ['pwsh'] })` plus a scoped
+  `tool:pwsh` prompt shadow; a preset with no terminal tool gets
+  `restrict({ deny: ['bash'] })` instead. This is why preset and subagent
+  restrictions remain effective and custom Web-only presets are not widened.
 - `agent/created`, `tools.restrict`, `tool:bash` / `tool:pwsh` section names,
-  result markers and `meta.cwd` are the critical integration points. A wrong
-  event name would be a silent no-op, so the test suite asserts the strings.
+  `agent-preset/selected`, `loader/volatile-update`, result markers and
+  `meta.cwd` are the critical integration points. A wrong event name would be
+  a silent no-op, so the test suite asserts the strings and the real service
+  contracts.
 - After upgrading DSH:
-  1. `pnpm compatcheck`
+  1. `ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" scripts/compatcheck.mjs --require`
   2. `pnpm test`
   3. rebuild (`pnpm build`) if `src/` changed; the committed `lib/` must match
      `src/`
@@ -591,15 +627,16 @@ For a full real-machine transcript, see [docs/SMOKE.md](docs/SMOKE.md).
   `dsh.bundle.platforms: ["win32"]` (DSH Host admission) and
   `cordis.patch.yml` disables the entry when `process.platform !== 'win32'`.
 
-**Verified on 2026-12-18:** DSH `0.3.0-rc.4` (bundled Node v24.22.3) in an
-isolated profile with a `link:` install of this checkout: real Git Bash
-execution (`MINGW64`, compat note, `cwd`), a background job whose terminal view
-has `exitCode: 3`, a 200 ms promotion to a completed job, a model-request header
-with `bash` present and `pwsh` absent, the updated guidance in the assembled
-system prompt, and the updated settings row rendered in real Chromium with no
-console errors. The model provider returned a 402 quota error after the request
-was assembled, so no assistant text turn is claimed; tool execution was driven
-through the real DSH host and is recorded in [docs/SMOKE.md](docs/SMOKE.md).
+**Verified on 2026-12-18 for plugin 0.3.1:** DSH `0.3.0-rc.4` (bundled Node
+v24.22.3) in an isolated profile with a `link:` install of this checkout:
+real Git Bash execution (`MINGW64`, exit code 3, compat note, `cwd`), a
+completed background job with `exitCode: 3`, the assembled `tool:bash`
+guidance, a standard session with `bash` and no `pwsh`, and a Chat session with
+no terminal tools or guidance. Six cropped real-Chromium settings screenshots
+(Chinese/English × light/dark/advanced) replace the old UI images. Live
+MSYS2/subagent/approval runs and model assistant text were not repeated for
+0.3.1 (the earlier 0.3.0 request ended in a provider 402 and assistant text is
+not claimed); details and limits are in [docs/SMOKE.md](docs/SMOKE.md).
 Earlier 0.2.x Git/MSYS2, approval, sandbox and UI evidence is historical.
 
 ---
@@ -610,21 +647,23 @@ Earlier 0.2.x Git/MSYS2, approval, sandbox and UI evidence is historical.
 pnpm install
 pnpm build        # lib/index.js + lib/client.js
 pnpm check        # tsc --noEmit
-pnpm test         # node:test; 150 tests, including real Git/MSYS2 and real DSH ToolsService contracts
+pnpm test         # node:test; 178 tests, including real Git/MSYS2 and real DSH ToolsService contracts
 pnpm selftest     # pure-logic checks, no DSH needed (14 checks)
-pnpm compatcheck  # contract-string check against the installed DSH
+pnpm compatcheck  # contract-string check; requires a Node satisfying engines.node
 ```
 
 These commands require a checkout: the published npm tarball ships the runtime
-files and docs, not `tests/` or `scripts/`. For a release gate use
-`node scripts/compatcheck.mjs --require` so a missing `app.asar` fails instead
-of skipping.
+files and docs, not `tests/` or `scripts/`. For a release gate use DSH's bundled
+Node: `ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" scripts/compatcheck.mjs --require`
+(system Node 24.21.0 here is correctly rejected by `engines.node`); the check
+fails instead of skipping a missing `app.asar`.
 
 Real integration tests discover local Git/MSYS2 installations and skip when
 absent. They exercise `MSYSTEM`, PATH isolation, exit codes, stderr, real child
 bash, timeout, real `SIGTERM`/`SIGKILL` encoding, the optional MSYS2 toolchain
 and the expected unconfined write outside the workspace. A drive-relative
-`workdir` (`C:foo`) is rejected; use `C:\...` or a path relative to the cwd.
+`workdir` (`C:foo`) is rejected, as are UNC/device paths; use `C:\...` or a path
+relative to the cwd. Directory checks are asynchronous and honor cancellation.
 
 ### Layout
 

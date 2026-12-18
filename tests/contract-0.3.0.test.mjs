@@ -51,6 +51,16 @@ async function guidanceText(ctx, scope) {
   return assembly.sections.find(section => section.name === 'tool:bash')?.text
 }
 
+function registerDummyPwsh(ctx) {
+  return ctx.tools.register({
+    name: 'pwsh',
+    description: 'dummy preset terminal',
+    parameters: { type: 'object', properties: {} },
+    output: { schema: { type: 'object' }, render: () => [] },
+    execute: async () => ({}),
+  })
+}
+
 test('real ToolsService accepts the definition and agent-scope restrictions hide inherited global bash', async () => {
   const ctx = await setup()
   try {
@@ -77,6 +87,41 @@ test('real ToolsService accepts the definition and agent-scope restrictions hide
 
     registration.dispose()
     assert.deepEqual(ctx.tools.getAll(), [])
+    const retired = await guidanceText(ctx)
+    assert.equal((retired ?? '').includes('Check the [exit code: N] marker'), false)
+  } finally {
+    await ctx.fiber.dispose()
+  }
+})
+
+test('real ToolsService exposes the dynamic schema from the mutable host capabilities', async () => {
+  const ctx = await setup()
+  try {
+    const services = {
+      subprocess: { spawn() { throw new Error('not spawned in contract test') } },
+      sandboxPolicy: { resolve: () => ({ mode: 'workspace-write', workspaceRoot: process.cwd() }) },
+      shell: undefined,
+      jobs: undefined,
+      shellEnv: { collect: () => ({}) },
+      workingDirectory: { ensure: async () => process.cwd() },
+    }
+    const host = {
+      get(name) {
+        return name === 'tools' ? ctx.tools : services[name]
+      },
+    }
+    const registration = registerGlobalBash({ host, settings: () => settings, cache })
+    assert.equal(registration.ensure().installed, true)
+    const keys = () => Object.keys(ctx.tools.getAll()[0].parameters.properties)
+    assert.deepEqual(keys(), ['description', 'command', 'timeoutMs', 'workdir'])
+
+    services.shell = { sandboxMode: 'workspace-write' }
+    services.jobs = { start() {}, wait: async () => {}, read() {}, kill() {}, remove() {} }
+    assert.deepEqual(keys(), [
+      'description', 'command', 'timeoutMs', 'workdir',
+      'run_in_background', 'sandbox_permissions', 'justification',
+    ])
+    registration.dispose()
   } finally {
     await ctx.fiber.dispose()
   }
@@ -87,6 +132,7 @@ test('preset/parent restrictions survive the per-agent pwsh replacement', async 
   try {
     const registration = registerGlobalBash({ host: ctx, settings: () => settings, cache })
     assert.deepEqual(registration.ensure(), { installed: true })
+    const disposePwsh = registerDummyPwsh(ctx)
 
     const presetKey = {}
     const preset = createScope(ctx, presetKey)
@@ -101,6 +147,31 @@ test('preset/parent restrictions survive the per-agent pwsh replacement', async 
     assert.equal(await guidanceText(ctx, agent), '')
 
     restrictPreset()
+    assert.deepEqual(ctx.tools.getAll(agent).map(tool => tool.name), ['bash'])
+    attempt.release?.()
+    const restored = ctx.tools.getAll(agent).map(tool => tool.name)
+    assert.equal(restored.includes('pwsh'), true)
+    assert.equal(restored.includes('bash'), true)
+    disposePwsh()
+    registration.dispose()
+  } finally {
+    await ctx.fiber.dispose()
+  }
+})
+
+test('a real preset offering no terminal tool gets the inherited bash denied', async () => {
+  const ctx = await setup()
+  try {
+    const registration = registerGlobalBash({ host: ctx, settings: () => settings, cache })
+    assert.deepEqual(registration.ensure(), { installed: true })
+    const agent = { id: 'web-only', session: { header: { cwd: process.cwd() } }, ctx: null }
+    const scope = createScope(ctx, agent)
+    agent.ctx = scope.ctx
+    const attempt = replaceTerminalTool(ctx, agent, settings, profile)
+    assert.equal(attempt.applied, true)
+    assert.deepEqual(ctx.tools.getAll(agent).map(tool => tool.name), [])
+    assert.equal(await guidanceText(ctx, agent), '')
+    attempt.release?.()
     assert.deepEqual(ctx.tools.getAll(agent).map(tool => tool.name), ['bash'])
     registration.dispose()
   } finally {

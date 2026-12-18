@@ -8,9 +8,10 @@
 
 本文是完整使用手册：安装、日常用法、安全边界、设置、排障与开发。
 
-> **基线 DSH：0.3.0-rc.4（`^0.3.0-rc.4`）。** 仅 Windows 10/11。插件在插件作用域注册一个
-> 带工具自有 guidance 的 `bash`；每个 agent 只隐藏 `pwsh`，并遵守 preset/子代理限制。
-> 设置更改从下一次工具调用起生效。
+> **基线 DSH：0.3.0-rc.4（`^0.3.0-rc.4`），插件 0.3.1。** 仅 Windows 10/11。插件在
+> 插件作用域注册一个带工具自有 guidance 的 `bash`，并对每个 agent 的实际可见工具面
+> 对账：有终端的 preset 隐藏 `pwsh`，没有终端的 preset 显式拒绝继承来的 `bash`。
+> preset 切换、设置更改和 pending agent 会自动重新同步。
 
 ---
 
@@ -36,12 +37,14 @@
 
 ## 功能
 
-- **模型目录里只有 `bash`、没有 `pwsh`**：插件在插件作用域注册一个 `bash`，由
-  `ctx.tools` 管理并随工具可见性渲染其 guidance；每个 agent 用
-  `tools.restrict({ deny: ['pwsh'] })` 隐藏 PowerShell 工具及其提示词。由于 bash
-  是继承的工具，preset、父层和子代理的 allow/deny 过滤仍然有效，不会像在 agent 自己
-  的层注册那样绕过过滤。内置 `chat` preset 保持原样；插件启用或重载时也会补装到
-  已存在的 live agent。
+- **`bash` 只对终端 preset 开放**：插件在插件作用域注册一个 `bash`，由 `ctx.tools`
+  管理并随工具可见性渲染 guidance；只有原本提供 `pwsh`（或 PTC `run_code`）的
+  preset 才用 `tools.restrict({ deny: ['pwsh'] })` 隐藏 PowerShell 工具及其提示词
+  shadow。没有终端工具的 preset（内置 `chat` 或自定义 Web-only）会得到
+  `restrict({ deny: ['bash'] })`，不会因全局注册扩大工具面。由于 bash 是继承的
+  工具，preset、父层和子代理的 allow/deny 过滤仍然有效；`agent-preset/selected`
+  会重评切换后的 preset，pending agent 在设置/发现变化后重试，启用或重载时也会
+  对账已存在的 live agent。
 - **两套 shell、一个选择器**：Git for Windows（默认优先）与 MSYS2（`UCRT64` /
   `MINGW64` / `CLANG64` / `CLANGARM64` / `MINGW32` / `MSYS`）。发现流程会查
   注册表、`where.exe`、PATH 与常见安装根目录，用 `bash --version` 校验候选，
@@ -67,12 +70,13 @@
 - **显式安全**：绝不静默放宽权限——`workspace-write` 下以完全访问运行并在结果里
   标注 `[compat: ...]`，`read-only` 拒绝，`strict` 只允许 `danger-full-access`。
   详见[安全边界](#安全边界先读)。
-- **已在 DSH 0.3.0-rc.4 验证**：150 个单元/集成用例（含真实 `ToolsService`
-  限制契约与真实 React 19 渲染）、`selftest` 14 项、13 组部署契约 bundle。全新隔离
+- **已在 DSH 0.3.0-rc.4 / 插件 0.3.1 验证**：178 个单元/集成用例（含真实
+  `ToolsService` 限制与动态 schema 契约、真实 React 19 渲染、apply 装配与
+  环境凭据 scrub canary）、`selftest` 14 项、13 组部署契约 bundle。全新隔离
   DSH 0.3.0-rc.4 profile 加载本插件后真实执行了 Git Bash（`MINGW64`）、退出码 3 的
-  后台 job、200 ms 超时转后台，探测到模型请求头含 `bash` 且无 `pwsh`，并在真实
-  headless Chromium 中以零控制台错误渲染了更新后的设置行。更早 0.2.x 的证据保留在
-  [docs/SMOKE.md](docs/SMOKE.md)。
+  后台 job、检查了真实 guidance 与无 `pwsh` prompt，并在真实 headless Chromium 中
+  以中文/English 两套 light/dark 及展开高级诊断的干净截图验证设置行。
+  更早 0.2.x 的证据保留在 [docs/SMOKE.md](docs/SMOKE.md)。
 
 ---
 
@@ -126,7 +130,7 @@ set "DSH_CLI=%LOCALAPPDATA%\Programs\DeepSeek Harness\resources\runtime\cli\bin\
 ### 从 npm 安装（已发布）
 
 ```bat
-%DSH_CLI% plugin --profile desktop add @riverzh/dsh-gitbash@0.3.0
+%DSH_CLI% plugin --profile desktop add @riverzh/dsh-gitbash@0.3.1
 ```
 
 最新版可用 `@riverzh/dsh-gitbash@latest`。
@@ -173,17 +177,21 @@ set "DSH_CLI=%LOCALAPPDATA%\Programs\DeepSeek Harness\resources\runtime\cli\bin\
    *“用 bash 打印 shell、cwd 和 git status。”*
 6. 确认模型调用的是 `bash`（不是 `pwsh`），结果的 cwd 正确。
 
-DSH `0.3.0-rc.4` 上的设置行（2026-12-18）：
+DSH `0.3.0-rc.4` + 插件 0.3.1 的设置行（2026-12-18），在隔离 profile 中用真实
+headless Chromium 截取并只裁剪设置弹层（不含侧边栏/账号数据）。英文 README 对应
+English UI 截图；这里是中文 UI：
 
-![设置页，深色主题](docs/images/settings-row-0.3.0.png)
+![设置行，浅色，中文](docs/images/settings-row-0.3.1-zh-light.png)
+![设置行，深色，中文](docs/images/settings-row-0.3.1-zh-dark.png)
+![高级与诊断展开，中文](docs/images/settings-row-0.3.1-zh-advanced.png)
 
 Shell、兼容模式和 MSYS2 环境控件使用当前 DSH 的文本/surface token
 （`--dsw-alias-label-primary`、`--dsw-alias-bg-layer-1/2`、
-`--dsw-alias-border-l2`、`--dsw-alias-state-error-primary`）。0.2.x 时代的
-浅/深色及展开列表截图保留在 `docs/images/` 作为历史对照。
-
-![深色主题下的 Shell 下拉](docs/images/settings-dropdown-dark.png)
-![浅色主题下的 Shell 下拉](docs/images/settings-dropdown-light.png)
+`--dsw-alias-border-l2`、`--dsw-alias-state-error-primary`）。英文版对应
+`docs/images/settings-row-0.3.1-en-{light,dark,advanced}.png`。0.3.1 从**当前树**
+与 0.3.1 npm 包移除了 12 张旧截图（8 张含账号/工作区隐私，4 张界面过期，其中 1 张是 0.3.0 截图）；
+旧提交与已发布的 0.2.x npm 包仍含它们（未做历史重写或 unpublish）。历史实测文字
+仍保留在 SMOKE。
 
 ---
 
@@ -205,8 +213,10 @@ MSYS2 运行时**无法**在 DSH 的 Windows ACL 沙箱里启动：受限令牌�
 - **文件工具仍由 DSH 沙箱保护**；只有 bash 进程不受该沙箱约束。
 - `workspace-write` + `auto` 下，bash 可以写工作区外的文件。除非用户明确要求，
   应把工作区外路径当作只读。
-- 插件不会静默放宽权限：设置页红字、工具描述与 system prompt 都写明；每个未受
-  沙箱约束的结果也带 `[compat: ...]` 尾注。
+- 插件不会静默放宽权限：设置页红字、工具描述与 system prompt 都写明；每个在
+  `workspace-write` 兼容模式执行的结果都带 `[compat: ...]` 尾注
+  （`danger-full-access` 本来就是完全访问，不加兼容尾注，但结果仍如实记录
+  `sandbox.mode=danger-full-access`）。
 - `read-only` 宁可拒绝，也不破坏“只读”承诺。
 - `strict` 给安全敏感用户：只在 `danger-full-access` 下允许 bash。
 - 被策略阻止的调用可以用 `sandbox_permissions` + 一句 `justification` 重试；
@@ -265,6 +275,8 @@ MSYS2 运行时**无法**在 DSH 的 Windows ACL 沙箱里启动：受限令牌�
   `/tmp` 映射到 Windows 临时目录。
 - 其它 POSIX 绝对路径（如 `/home/...`）会明确报错，不猜测映射；`C:foo`、`C:`
   这类盘符相对路径也会拒绝，请用 `C:\...` 或相对路径。
+- 显式 `workdir` 的 UNC/设备路径（`\\server\share`、`\\?\...`、`//server/share`）
+  也会拒绝，避免模型传入的路径用同步网络 I/O 卡住宿主；目录校验异步并尊重取消。
 - 命令内优先用 POSIX 路径；用 `$VAR` / `${VAR:?}`，不要用 PowerShell 语法。
 
 ### 后台任务
@@ -300,9 +312,11 @@ justification: "需要写 <路径> 下的构建缓存，因为 ..."
 - DSH 子智能体继承父会话的工具层。本插件只在插件作用域注册一次 `bash`，并使用
   `tools.register` 的工具自有 guidance，因此父层/preset/子代理的
   `tools.restrict({ allow/deny })` 仍然能隐藏或保留 bash；不会在子代理自己的层
-  再注册一个绕过过滤的 bash。内置 `chat` preset（有意只允许 Web 工具）会被跳过。
-- 子代理在自己的会话里执行 bash；父会话收到子智能体卡片/通知，标题栏显示
-  `1 个子智能体`。点“查看子智能体”可进入子会话。
+  再注册一个绕过过滤的 bash。替换前会检查该 agent 实际可见的工具：有 `pwsh`
+  或 PTC `run_code` 才隐藏 `pwsh` 并遮蔽其提示词；没有终端工具的 preset（内置
+  `chat` 或自定义 Web-only）会显式 `deny:['bash']`，切换 preset 后重新分类。
+- 子代理在自己的会话里执行 bash；父会话收到子智能体卡片/通知，DSH 0.3 的
+  **Session 面板**显示子代理入口。点“查看子智能体”可进入子会话。
 - PTC（`run_code`）看到同一个 `bash` 工具；插件提供 presenter 与
   `presentationMeta.cwd`。Web UI 从工具名、参数、结果标记和 `meta.cwd` 反推
   终端卡片。
@@ -362,13 +376,16 @@ Git for Windows 有两个入口：
 
 ### 发现顺序
 
-1. 配置的 `bashPath` + `msystem`（最高优先；无效就明确报错，不回退）。
-2. Git 注册表 `InstallPath`（`HKLM` / `HKCU`）。
-3. 已知根：Git（Program Files、LocalAppData、`C:\Git`、`D:\Git`）、MSYS2
-   （`C:\msys64`、`D:\msys64`、LocalAppData、`C:\msys32`）、Cygwin
-   （`C:\cygwin64`、`C:\cygwin`）。
-4. `where git`（从 `git.exe` 反推根）与 `where bash`。
-5. `PATH` 上的 `bash.exe` / `git.exe`。
+扫描**收集**安装根的顺序是：配置的 `bashPath` 根 → Git 注册表 `InstallPath`
+（`HKLM` / `HKCU`）→ `where git`（从 `git.exe` 反推根）→ `where bash` → 已知根
+（Git：Program Files、LocalAppData、`C:\Git`、`D:\Git`；MSYS2：`C:\msys64`、
+`D:\msys64`、LocalAppData、`C:\msys32`；Cygwin：`C:\cygwin64`、`C:\cygwin`）→
+`PATH` 上的 `bash.exe` / `git.exe`。
+
+最终候选列表是**另一套排序**（不是发现顺序）：Git 优先，然后 MSYS2 按
+UCRT64 → MINGW64 → CLANG64 → CLANGARM64 → MINGW32 → MSYS，再到 Cygwin；同一
+flavor/环境内有效先于无效，再按 path 字典序。推荐项是该顺序中第一个有效候选；
+显式配置的 `bashPath` 仍拥有最高选择优先级，若无效则报告错误，不静默回退。
 
 WSL 一律排除：`System32\bash.exe`、`Sysnative`、`WindowsApps`、`\\wsl$`、
 `wsl.exe` 都不会成为候选。版本探测只在点 **刷新** 或 **测试** 时发生；
@@ -409,7 +426,8 @@ WSL 一律排除：`System32\bash.exe`、`Sysnative`、`WindowsApps`、`\\wsl$`�
   其它值会按无效 profile 报错，而不是被静默忽略。
 - `compat` 为 `auto` 或 `strict`。
 - 每次工具调用都会读取最新配置：保存后，已有会话和后续新会话的 bash 调用都会使用
-  新 profile/兼容模式，不需要重建会话。插件启用/重载时也会补装到 live agent。
+  新 profile/兼容模式，不需要重建会话。插件启用/重载、保存设置或刷新发现后会
+  重试 pending agent，并重新对账当前 live agent。
   手工修改 `cordis.patch.yml` 仍需重启 DSH。
 - 正常用设置表单；手改 patch 也可以，但需要重启 DSH。
 
@@ -430,7 +448,7 @@ WSL 一律排除：`System32\bash.exe`、`Sysnative`、`WindowsApps`、`\\wsl$`�
 ### 跑长时间服务
 
 让模型用 `run_in_background: true` 启动，之后用 `job_output` 收日志、用
-`job_kill` 停止。会话标题栏会出现后台任务徽章。
+`job_kill` 停止。DSH 0.3 的 **Session 面板**显示后台任务与子智能体条目。
 
 ### 使用 MSYS2 工具链
 
@@ -441,8 +459,9 @@ WSL 一律排除：`System32\bash.exe`、`Sysnative`、`WindowsApps`、`\\wsl$`�
 
 ### 让子智能体干活
 
-让父会话用 `subagent` 派一个子任务，子任务里用 bash 执行命令。子代理有自己的
-`bash`；父会话收到子代理报告，并显示子智能体卡片。点“查看子智能体”可看子会话。
+让父会话用 `subagent` 派一个子任务，子任务里用 bash 执行命令。工具过滤允许时，
+子代理继承插件作用域的同一个 `bash`；父会话收到子代理报告，DSH 0.3 的
+**Session 面板**显示子智能体入口。点“查看子智能体”可看子会话。
 
 ### 修“Git 会话显示 UCRT64”
 
@@ -479,9 +498,9 @@ WSL 一律排除：`System32\bash.exe`、`Sysnative`、`WindowsApps`、`\\wsl$`�
 
 - **插件日志**：`%TEMP%\dsh-gitbash.log`（通常是
   `C:\Users\<你>\AppData\Local\Temp\dsh-gitbash.log`）。一行一条：
-  `apply`、能力探测、`replace: applied ...` 或
-   `replace: registered global bash tool`、`replace: applied ...` 或
-   `skipped ...`。
+  `apply`、能力探测、`replace: registered global bash tool profile=...`、
+  `replace: global bash tool ready`、`replace: applied agent=...` 或
+  `replace: skipped agent=...`。
 - **设置状态**：`/api/dsh-gitbash/state`（需要认证），设置行用它；
   `/discover`、`/validate` 也是客户端接口，不是公开无认证 API。
 - **DSH 开发者工具**：查看原始 session 事件、消息分组和 Node 后端，是 job /
@@ -491,8 +510,12 @@ WSL 一律排除：`System32\bash.exe`、`Sysnative`、`WindowsApps`、`\\wsl$`�
   Host / Client 包的全部 `lib/*.js` chunk 与本插件依赖的字符串，含 DSH 0.3 的
   `ToolArgsError` / `ToolContextUnavailableError` / `SandboxEscalationError` /
   `WorkingDirectoryError` / `ShellEnvError` 消息、`JobError` /
-  `SubprocessError` code 列表，以及当前主题 token。发布前用
-  `node scripts/compatcheck.mjs --require`（缺少 `app.asar` 时默认 skip 并 exit 0）。
+  `SubprocessError` code 列表，以及当前主题 token。脚本用标准 `semver` 解析
+  范围：DSH 范围按加载器一致传 `includePrerelease: true`（下个预发布也会被接受），
+  Node 范围用默认规则；并检查**当前运行进程的 Node** 是否满足
+  `engines.node`。本机系统 Node v24.21.0 低于门槛，因此发布门禁用 DSH 自带 Node：
+  `ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" scripts/compatcheck.mjs --require`
+  （缺少 `app.asar` 时默认 skip 并 exit 0）。
 
 完整的真机原始事件见 [docs/SMOKE.md](docs/SMOKE.md)。
 
@@ -509,14 +532,17 @@ WSL 一律排除：`System32\bash.exe`、`Sysnative`、`WindowsApps`、`\\wsl$`�
   的 `pwsh`，并在设置行显示缺失的能力。
 - `bash` 在插件作用域只注册一次，带
   `guidance: { section: 'tool:bash', order: 'TOOL_BASH', retirement: ... }`；
-  `ctx.tools.register` 只在查看作用域能解析该工具时渲染这段 guidance。每个 agent
-  只安装 `restrict({ deny: ['pwsh'] })` 与作用域内 `tool:pwsh` 提示词遮蔽，因此
-  preset/子代理限制仍然有效。
+  `ctx.tools.register` 只在查看作用域能解析该工具时渲染这段 guidance。定义的
+  `description`/`parameters` 是即时 getter，jobs/shell 能力变化会更新模型 schema；
+  `execute` 每次重读设置/profile。有终端工具的 agent 安装
+  `restrict({ deny: ['pwsh'] })` 与作用域内 `tool:pwsh` 提示词遮蔽；没有终端工具
+  的 preset 则安装 `restrict({ deny: ['bash'] })`，因此 preset/子代理限制仍然
+  有效，也不会扩大自定义 Web-only preset 的工具面。
 - 关键集成点：`agent/created`、`tools.restrict`、`tool:bash` / `tool:pwsh` 的
-  section 名、结果标记、`meta.cwd`。事件名写错是静默 no-op，所以测试会断言这些
-  裸字符串。
+  section 名、`agent-preset/selected`、`loader/volatile-update`、结果标记、
+  `meta.cwd`。事件名写错是静默 no-op，所以测试会断言这些裸字符串及真实服务契约。
 - DSH 升级后：
-  1. `pnpm compatcheck`
+  1. `ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" scripts/compatcheck.mjs --require`
   2. `pnpm test`
   3. 改了 `src/` 就 `pnpm build`；提交的 `lib/` 必须与 `src/` 同步
   4. 重启 DSH，硬刷新 Web UI
@@ -524,14 +550,14 @@ WSL 一律排除：`System32\bash.exe`、`Sysnative`、`WindowsApps`、`\\wsl$`�
   `dsh.bundle.platforms: ["win32"]`（DSH Host 准入），
   `cordis.patch.yml` 再在 `process.platform !== 'win32'` 时禁用 entry。
 
-**2026-12-18 真机验证**：DSH `0.3.0-rc.4`（内置 Node v24.22.3）的隔离
-profile，通过 `link:` 安装当前 checkout：真实 Git Bash 执行（`MINGW64`、
-compat 提示、`cwd`）、退出码 3 的后台 job 终态 `exitCode: 3`、200 ms 超时转后台、
-模型请求头含 `bash` 且无 `pwsh`、组装后的 system prompt 含更新 guidance，以及
-真实 Chromium 中零控制台错误的更新设置行。模型 provider 在请求组装完成后返回
-402 配额错误，因此不声称完成了助手文本回合；工具执行由真实 DSH Host 驱动，记录见
-[docs/SMOKE.md](docs/SMOKE.md)。更早 0.2.x 的 Git/MSYS2、审批、沙箱与 UI 证据作为
-历史保留。
+**2026-12-18 真机验证（插件 0.3.1）**：DSH `0.3.0-rc.4`（内置 Node v24.22.3）
+的隔离 profile，通过 `link:` 安装当前 checkout：真实 Git Bash 执行（`MINGW64`、
+exitCode 3、compat 提示、`cwd`）、完成的真实后台 job `exitCode: 3`、组装后的
+`tool:bash` guidance、标准会话有 `bash` 无 `pwsh`、Chat 会话无终端或 guidance；
+6 张真实 Chromium 裁剪设置截图（中文/English × light/dark/高级）替换旧 UI 图。
+0.3.1 未重跑 MSYS2/子代理/审批真机，也未完成模型 assistant 文本（0.3.0 的请求
+最终 provider 402）；详见 [docs/SMOKE.md](docs/SMOKE.md)。更早 0.2.x 的
+Git/MSYS2、审批、沙箱与 UI 证据作为历史保留。
 
 ---
 
@@ -541,19 +567,20 @@ compat 提示、`cwd`）、退出码 3 的后台 job 终态 `exitCode: 3`、200 
 pnpm install
 pnpm build        # lib/index.js + lib/client.js
 pnpm check        # tsc --noEmit
-pnpm test         # node:test；150 个用例，含真实 Git/MSYS2 与真实 DSH ToolsService 契约
+pnpm test         # node:test；178 个用例，含真实 Git/MSYS2 与真实 DSH ToolsService 契约
 pnpm selftest     # 纯逻辑自测，不需要 DSH（14 项）
-pnpm compatcheck  # 对已安装 DSH 做契约字符串核对
+pnpm compatcheck  # 契约字符串核对；需使用满足 engines.node 的 Node
 ```
 
 这些命令需要 checkout：npm 发布包只带运行文件与文档，不带 `tests/`、`scripts/`。
-发布门禁用 `node scripts/compatcheck.mjs --require`，缺少 `app.asar` 时失败而不是
-skip。
+发布门禁用 DSH 自带 Node：
+`ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" scripts/compatcheck.mjs --require`
+（系统 Node 24.21.0 会被 `engines.node` 正确拒绝），缺少 `app.asar` 时失败而不是 skip。
 
 真实集成测试会自动发现本机 Git/MSYS2；没有时跳过。覆盖 `MSYSTEM`、PATH 隔离、
 退出码、stderr、真实子 bash、超时、真实 `SIGTERM`/`SIGKILL` 编码、可选的 MSYS2
 工具链，以及 compat 下“工作区外可写”的预期行为。`C:foo` 这类盘符相对 `workdir`
-会被拒绝；请用 `C:\...` 或相对路径。
+和 UNC/设备路径会被拒绝；请用 `C:\...` 或相对路径。目录校验异步并尊重取消。
 
 ### 目录
 

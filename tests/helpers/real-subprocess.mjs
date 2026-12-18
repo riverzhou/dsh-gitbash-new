@@ -5,6 +5,19 @@
  */
 import { spawn, spawnSync } from 'node:child_process'
 
+/** Mirrors DSH's SENSITIVE_ENV_PATTERN and DSH_* scrub for the test provider. */
+const SENSITIVE_ENV_PATTERN = /KEY|PASSWORD|SECRET|TOKEN/i
+
+function scrubbedParentEnv() {
+  const env = {}
+  for (const [key, value] of Object.entries(process.env)) {
+    if (value === undefined) continue
+    if (SENSITIVE_ENV_PATTERN.test(key) || key.toUpperCase().startsWith('DSH_')) continue
+    env[key] = value
+  }
+  return env
+}
+
 function reader(state) {
   return {
     readFrom(from) {
@@ -24,7 +37,7 @@ export function createRealSubprocess() {
       // Model the DSH provider: start from the scrubbed parent environment,
       // overlay the caller map, and delete entries whose value is undefined
       // (the tombstone contract composeEnv relies on).
-      const env = { ...process.env, ...(spec.env ?? {}) }
+      const env = { ...scrubbedParentEnv(), ...(spec.env ?? {}) }
       for (const [key, value] of Object.entries(env)) {
         if (value === undefined) delete env[key]
       }

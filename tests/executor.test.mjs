@@ -33,6 +33,15 @@ test('normal exit projects collected output and status', async () => {
   assert.equal(subprocess.calls[0].cwd, 'C:\\work')
 })
 
+test('a completed process without an exit code keeps exitCode null for the renderer', async () => {
+  const subprocess = createFakeSubprocess({ exitCode: null })
+  const execution = createBashExecution(subprocess, profile, request)
+  const result = await execution.result()
+  assert.equal(result.exitCode, null)
+  assert.equal(execution.exitCode, null)
+  assert.equal(execution.status, 'completed')
+})
+
 test('Windows signal-encoded exit codes normalize to signal names', () => {
   assert.deepEqual(normalizeWindowsExit(3840, null, 'win32'), { exitCode: null, signal: 'SIGTERM' })
   assert.deepEqual(normalizeWindowsExit(2304, null, 'win32'), { exitCode: null, signal: 'SIGKILL' })

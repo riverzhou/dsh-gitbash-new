@@ -21,7 +21,9 @@ function reader(text) {
 export function createFakeSubprocess(options = {}) {
   const stdout = options.stdout ?? ''
   const stderr = options.stderr ?? ''
-  const exitCode = options.exitCode ?? 0
+  // Preserve an explicit null (a completed process without an exit code);
+  // only an absent option defaults to zero.
+  const exitCode = options.exitCode === undefined ? 0 : options.exitCode
   const signal = options.signal ?? null
   const autoExit = options.autoExit ?? true
   const calls = []

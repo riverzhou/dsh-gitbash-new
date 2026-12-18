@@ -3,7 +3,7 @@
  * persistence) plus the host's read-only `/api` status.
  */
 import { fetchDiscover, fetchState, fetchValidate } from './api.ts'
-import { COMPAT_MODES, MSYSTEM_SETTINGS, stripMatchingQuotes } from '../shared/protocol.ts'
+import { COMPAT_MODES, MSYSTEM_SETTINGS, MSYSTEMS, stripMatchingQuotes } from '../shared/protocol.ts'
 import type { SettingsScopeLike, Translate } from './types.ts'
 import type { BashProfileView, CapabilityView, CompatMode, MsystemSetting, ReplaceView, StateView } from '../shared/protocol.ts'
 
@@ -135,6 +135,7 @@ export function createRowController(scope: SettingsScopeLike<RowConfig> | undefi
   })
   let disposed = false
   let pendingSaves = 0
+  let saveSequence = 0
   let stateSequence = 0
   let discoverSequence = 0
   let validateSequence = 0
@@ -158,7 +159,13 @@ export function createRowController(scope: SettingsScopeLike<RowConfig> | undefi
       && typeof record.root === 'string'
       && typeof record.label === 'string'
       && typeof record.flavor === 'string'
+      && ['git', 'msys2', 'cygwin'].includes(record.flavor)
       && typeof record.valid === 'boolean'
+      && (record.msystem === undefined
+        || (typeof record.msystem === 'string' && (MSYSTEMS as readonly string[]).includes(record.msystem)))
+      && (record.version === undefined || typeof record.version === 'string')
+      && (record.problem === undefined || typeof record.problem === 'string')
+      && (record.environmentRoot === undefined || typeof record.environmentRoot === 'string')
   }
 
   const isCapability = (value: unknown): value is CapabilityView => {
@@ -172,7 +179,8 @@ export function createRowController(scope: SettingsScopeLike<RowConfig> | undefi
   const isLastReplace = (value: unknown): boolean => {
     if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
     const record = value as Record<string, unknown>
-    return typeof record.applied === 'boolean'
+    return typeof record.at === 'number' && Number.isFinite(record.at)
+      && typeof record.applied === 'boolean'
       && (record.reason === undefined || typeof record.reason === 'string')
   }
 
@@ -181,6 +189,11 @@ export function createRowController(scope: SettingsScopeLike<RowConfig> | undefi
     if (typeof state !== 'object' || state === null || Array.isArray(state)) throw new Error('unexpected /state response')
     const record = state as unknown as Record<string, unknown>
     if (typeof record.platform !== 'string'
+      || typeof record.settingsAvailable !== 'boolean'
+      || typeof record.bashPath !== 'string'
+      || typeof record.msystem !== 'string' || !(MSYSTEM_SETTINGS as readonly string[]).includes(record.msystem)
+      || typeof record.compat !== 'string' || !(COMPAT_MODES as readonly string[]).includes(record.compat)
+      || typeof record.namespace !== 'string'
       || !Array.isArray(record.candidates) || !record.candidates.every(isProfile)
       || !isCapability(record.capability)
       || (record.problem !== undefined && typeof record.problem !== 'string')
@@ -274,6 +287,10 @@ export function createRowController(scope: SettingsScopeLike<RowConfig> | undefi
     // A save changes the config a Test was started against; drop its late
     // response and clear the spinner the abandoned Test would have cleared.
     validateSequence += 1
+    const sequence = ++saveSequence
+    // A new save supersedes any in-flight /state read started for an older
+    // document revision. `/state` arriving later must not overwrite its result.
+    stateSequence += 1
     pendingSaves += 1
     errorOwner = undefined
     store.setState({ saving: true, validating: false, error: undefined, notice: undefined })
@@ -296,9 +313,11 @@ export function createRowController(scope: SettingsScopeLike<RowConfig> | undefi
           }
         }
       }
+      if (disposed || sequence !== saveSequence) return
       store.setState({ config: { ...store.getState().config, ...patch }, notice: undefined })
       await refresh()
     } catch (error) {
+      if (disposed || sequence !== saveSequence) return
       errorOwner = 'save'
       store.setState({ error: messageOf(error) })
       throw error
@@ -327,6 +346,7 @@ export function createRowController(scope: SettingsScopeLike<RowConfig> | undefi
       if (typeof result !== 'object' || result === null
         || !Array.isArray(result.candidates) || !result.candidates.every(isProfile)
         || !Array.isArray(result.notes)
+        || !result.notes.every(note => typeof note === 'string')
         || (result.recommended !== undefined && !isProfile(result.recommended))) {
         throw new Error('unexpected /discover response')
       }
@@ -372,7 +392,10 @@ export function createRowController(scope: SettingsScopeLike<RowConfig> | undefi
       const result = await fetchValidate(path, msystemForTest)
       if (disposed || sequence !== validateSequence) return
       if (typeof result !== 'object' || result === null) throw new Error('unexpected /validate response')
-      if (result.problem !== undefined) {
+      const hasProblem = result.problem !== undefined
+      const hasProfile = result.profile !== undefined
+      if (hasProblem === hasProfile) throw new Error('unexpected /validate response')
+      if (hasProblem) {
         if (typeof result.problem !== 'string') throw new Error('unexpected /validate response')
         errorOwner = 'validate'
         store.setState({
@@ -381,7 +404,9 @@ export function createRowController(scope: SettingsScopeLike<RowConfig> | undefi
           ...saved ? { effective: undefined } : {},
         })
       } else {
-        if (result.profile !== undefined && !isProfile(result.profile)) throw new Error('unexpected /validate response')
+        if (!isProfile(result.profile) || result.profile.valid !== true) {
+          throw new Error('unexpected /validate response')
+        }
         store.setState({
           validating: false,
           ...saved ? { effective: result.profile, problem: undefined } : {},

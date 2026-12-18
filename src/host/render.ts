@@ -68,7 +68,8 @@ export type BashValue = ForegroundValue | PromotedValue | BackgroundValue
 /** Append the truncation notice with the spill path. */
 export function streamText(output: CollectedOutputLike): string {
   if (!output.truncated) return output.text
-  return `${output.text}\n[output truncated; full output: ${output.spillPath ?? '(unavailable)'}]`
+  const notice = `[output truncated; full output: ${output.spillPath ?? '(unavailable)'}]`
+  return output.text.length === 0 ? notice : `${output.text}\n${notice}`
 }
 
 /** The compat-mode note, inserted before the terminal markers. */

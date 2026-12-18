@@ -1,7 +1,13 @@
-# 真机冒烟记录 — 2026-10-18（0.2.1-rc.2）/ 2026-11-06（0.2.2-rc.1；0.2.4/0.2.5/0.2.6 审计回归）/ 2026-11-14（0.2.2-rc.3 同步复验）/ 2026-12-18（DSH 0.3.0-rc.4 同步）
+# 真机冒烟记录 — 2026-10-18（0.2.1-rc.2）/ 2026-11-06（0.2.2-rc.1；0.2.4/0.2.5/0.2.6 审计回归）/ 2026-11-14（0.2.2-rc.3 同步复验）/ 2026-12-18（DSH 0.3.0-rc.4 同步与 0.3.1 审计复验）
 
 > 目标：在**真实的 DSH** 里验证插件加载、设置路由、per-agent 替换、
 > 模型工具目录、bash 执行与 `meta.cwd`。不是单元测试的替代品；可复跑。
+>
+> **历史截图清理（0.3.1）**：0.2.x 的旧截图包含真实账号名/工作区列表，
+> 另有部分界面文案已过期；为发布隐私与事实一致性，历史截图全部从**当前树**
+> 和 0.3.1 npm 包移除。**旧提交、旧 tags 与已发布的 0.2.x npm 包仍含这些文件**；
+> 本次未重写 Git 历史、未 force-push、未 unpublish。本文保留对应的实测文字记录；
+> 当前 0.3.1 截图见文末并只使用隔离 profile（无账号信息）。
 
 ## 环境
 
@@ -191,7 +197,7 @@ MSYS2 子智能体同样走 `subagent` → child `964108f7-...` → `bash` → `
 
 ### UI 显示验证
 
-- 设置页：`账号菜单 → 设置 → 通用设置`，截图 `docs/images/settings-row.png`；
+- 设置页：`账号菜单 → 设置 → 通用设置`（旧截图已清理）；
   折叠态只有 Shell 选择、兼容选择、一行红字警告；高级/诊断折叠。
 - 在 UI 的 Shell 下拉里实际切换到 Git，读回 `/api/dsh-gitbash/state`：
   `effective.id=git|...|MINGW64`、`bashPath=C:\Program Files\Git\usr\bin\bash.exe`、
@@ -201,7 +207,7 @@ MSYS2 子智能体同样走 `subagent` → child `964108f7-...` → `bash` → `
   - `运行命令 · UI background smoke` 卡片：`dsh-gitbash-new  sleep 2; echo UI_BG_OK`；
   - `读取任务输出 · bash-... · 已完成`；
   - `已协调子智能体并调用工具` / `创建子智能体 · ... · 已启动` / `查看子智能体 · 1 个智能体`。
-- 截图：`docs/images/ui-session-summary.png`、`ui-background-card.png`、`ui-subagent-card.png`。
+- 旧 UI 截图已清理（其中包含账号名和个人工作区；DSH 0.3 已把对应入口移到 Session 面板）。
 - Git 的 UI 卡片未单独截图；工具名、参数、结果标记、`meta.cwd` 与 MSYS2 完全同形
   （同一 `bash` 工具定义），事件层已逐条核对。
 
@@ -253,10 +259,7 @@ BG_BEFORE
 | 深色 | `rgb(44, 44, 46)` | `rgb(249, 250, 251)` | `rgba(255,255,255,0.12)` |
 | 浅色 | `rgb(255, 255, 255)` | `rgb(15, 17, 21)` | `rgba(0,0,0,0.10)` |
 
-真实点击截图：
-
-![深色主题：Shell 下拉](images/settings-dropdown-dark.png)
-![浅色主题：Shell 下拉](images/settings-dropdown-light.png)
+真实点击实测通过；旧主题下拉截图已清理，当前 0.3.1 light/dark 截图见文末。
 
 - 闭控件与弹层都由 `--dsw-alias-bg-layer-2` / `--dsw-alias-brand-text` /
   `--dsw-alias-border-l2` 驱动（fallback `Canvas` / `CanvasText`），不是写死颜色；
@@ -390,7 +393,7 @@ child 的 `tool/result` 同样带 `[compat: ...]`。
 Chrome 打开测试 profile，账号菜单 → 设置 → 通用设置：插件行完整渲染
 （标题、Git/MSYS2 Shell 选择、兼容模式、红字提示、高级与诊断、`当前版本：0.2.2-rc.1`）。
 
-![0.2.2 设置行（深色）](images/settings-row-0.2.2.png)
+（0.2.2 历史截图已清理。）
 
 在 UI 里把 Shell 切到 `MSYS2 UCRT64` 后，`/api/dsh-gitbash/state` 读回：
 
@@ -453,7 +456,7 @@ compatcheck ok
 15/15 checks passed
 ```
 
-![0.2.4 审计回归：设置行（MSYS2 UCRT64，深色）](images/settings-row-0.2.4.png)
+（0.2.4 历史截图已清理。）
 
 - 行渲染：三组下拉（Shell 8 项 / 兼容 2 项 / MSYS2 7 项）、红字提示、高级诊断。
 - UI 切到 `MSYS2 UCRT64` → `/state` 读回
@@ -495,7 +498,7 @@ compatcheck ok
 | 手填 `C:\Program Files\Git\usr\bin\bash.exe` | ✅ `msystem=auto`，生效 Git，下拉再次禁用 |
 | 浏览器 | ✅ 无 console 错误、无失败请求 |
 
-![0.2.5 审计回归：手动路径与高级诊断](images/settings-row-0.2.5.png)
+（0.2.5 历史截图已清理。）
 
 ### API / 发现
 
@@ -644,8 +647,7 @@ compatcheck ok
 默认紧凑视图、Shell/兼容下拉、红色兼容提示、高级与诊断、页脚
 `当前版本：0.2.2-rc.3`；在 General 的浅色/深色按钮之间切换后分别截图：
 
-![0.2.8 设置行（浅色）](images/settings-row-0.2.8-light.png)
-![0.2.8 设置行（深色）](images/settings-row-0.2.8-dark.png)
+（0.2.8 历史截图已清理。）
 
 **8. 最终构建复验**
 
@@ -686,7 +688,7 @@ floor `0.2.2-rc.3`，12 组 bundle）。
 
 > 目的：DSH 与桌面安装升级到 `0.3.0-rc.4` 后，复验本仓库 `0.3.0` 的
 > plugin-scope global bash + tool-owned guidance、per-agent `pwsh` 限制、
-> 0.3 参数/预算/job/focus 契约、React 19 client 与设置行。全部隔离在
+> 0.3 参数/预算/job/exitCode 契约、React 19 client 与设置行。全部隔离在
 > `.tmp/dsh-home`，不碰桌面 profile。
 
 ### 环境
@@ -734,10 +736,12 @@ DSH CLI 成功用 `link:` 加载工作区；临时 `--patch` probe 处于独立
   `hasPwsh: false`、`guidanceHasExit: false`，证明监听器没有向该 Web-only preset
   强塞 bash/guidance（该 probe 时点 `getAll` 为空，未据此断言 Web 工具列表）。
 - systemPrompt `assemble({scope:agent})` 的 `tool:bash` 有 `Check the [exit code: N] marker`
-  与 Windows compat 提示；错误消息中保守确认不含 PowerShell 文案。
+  与 Windows compat 提示；对字符串/消息保守检查确认不含 PowerShell 文案。
 - 在发送 prompt 后从会话事件读取 `request/header`：工具列表 34 项，含 `bash`、
   **不含 `pwsh`**；`system/message` 含更新后的 guidance / compat 文案、无
   `Non-zero exits are reported`（pwsh 文案）、无 `tool:bash:windows` 手工重复段。
+  这里的 31 是 `agent/created` probe 时点，34 是发送后 `request/header` 的组装
+  时点，两者采样时机不同，不代表列表矛盾。
 - 模型 provider 返回 402（`QUOTA`/`ACCOUNT_QUOTA`），`assistant/attempt` 只有
   error finish，没有 assistant 文本；因此本轮**未完成**模型往返的助手文本。请求
   组装、工具校验与 header 已真实产生。
@@ -782,9 +786,11 @@ DSH 0.3.0 的设置入口在账号菜单（“设置”）→“通用设置”�
 - `高级与诊断`
 - `当前版本：0.3.0-rc.4`
 
-CDP 的 `Runtime.exceptionThrown` / 错误 console / log error 均为 0；截图：
-`docs/images/settings-row-0.3.0.png`（设置 modal 深色主题，已滚动到插件行，无账号信息）。
-本轮没有重做 light 主题版与原生下拉展开截图；0.2.x 历史图保留。
+CDP 的 `Runtime.exceptionThrown` / 错误 console / log error 均为 0；当时截图：
+`docs/images/settings-row-0.3.0.png`（设置 modal 跟随系统/深色渲染，已滚动到
+插件行，无账号信息；该图已由 0.3.1 的英文/中文 light、dark 和高级诊断截图取代）。
+本轮（0.3.0）没有重做 light 主题版与原生下拉展开截图；0.2.x 历史图在 0.3.1
+审计中因隐私与过期被清理。
 
 **7. 未覆盖 / 限制**
 
@@ -795,3 +801,151 @@ CDP 的 `Runtime.exceptionThrown` / 错误 console / log error 均为 0；截图
   设计为本地 Windows，若启用远端 host 期望被 `HOST_UNSUPPORTED` 拒绝，未实测）。
 - 测试服务、headless Chrome 与临时隔离 `.tmp` 数据在收尾后清理；临时复制的
   `.tmp/dsh-home/.credentials.yaml` 不在仓库，已删除。
+
+---
+
+## 0.3.1 发布前全量审计复验（2026-12-18）
+
+> 目的：0.3.1 首次 npm 发布前再做一轮全库审计（文档/截图、host/client 代码、测试与
+> 打包）。本记录只追加新构建的独立复验；0.3.0 的结果保留在上文，历史结论不被
+> 新版本重写。
+
+### 审计发现与修复闭环
+
+多路只读审计确认并修复的发布阻断/重要问题：
+
+- **全局 bash 泛化为所有 preset 开放终端**：`replaceTerminalTool` 现在先读取
+  agent scope 实际可见的工具；只有原本就有 `pwsh` 或 PTC `run_code` 的 preset
+  才替换 `pwsh`。没有终端工具的 preset（Chat 和自定义 Web-only preset）会在
+  agent 层 `restrict({ deny: ['bash'] })`，不会因全局注册扩大工具面。
+- **预设切换不同步**：监听 `agent-preset/selected(sessionId, presetId)`（及
+  `agent/created`、`agent/disposed`、`loader/volatile-update`）。切换时先释放
+  该 agent 的 restriction/prompt shadow，再按新 preset 重新对账；Standard↔Chat
+  的 fake registry 往返与真实 ToolsService 无终端 preset 都有回归测试。
+- **首次 profile 无效/工具未就绪后再修复不补装**：失败的 agent 进入 pending，
+  `/state`、`/discover` 与配置 volatile 事件都会重试；`ensureBash` 是必填。
+  设置变为无效路径时全局 bash 会注销并释放各 agent 的 `pwsh` 隐藏，改为恢复
+  preset 的 `pwsh`，避免坏 bash 与 `pwsh` 并存。
+- **服务热变化导致模型 schema 冻结**：全局 tool 的 `description`、`parameters`、
+  `presentCall`、`presentResult` 改为按当前 jobs/shell 等宿主能力即时构建；
+  真实 `ToolsService` 正向测试验证运行中加/去 jobs/shell 后投影变化。
+- **每次 agent 在插件 fiber 留下两个永不清理的 effect**：不再在 host effect 上
+  逐 agent 挂 release；agent scope effect 负责单 agent 清理，controller 的
+  active map 负责插件卸载释放与 preset 切换释放。`agent/disposed` 会移除条目。
+- **安全/健壮性**：模型 `workdir` 拒绝 UNC/设备路径，目录校验改为异步 stat 并
+  尊重调用 AbortSignal；volatile `compat` 读取抛错时 fail-closed 到 `strict`；
+  `ensure()` 捕获发现缓存异常，不中断插件 apply。
+- **fail-closed 工具面对账追加**：terminal 探测三态（不可读时临时 deny bash 并
+  pending）；ensure 在服务/缓存丢失时撤回注册并恢复 pwsh；保存并调用
+  `agent.ctx.effect` 的返回 disposer（preset 往返后 effect 数不增长）；冷缓存
+  `/state` 跳过 onSync 不触发扫描；新 agent 会重试旧 pending。
+- **客户端竞态/畸形响应**：草稿校验成功的 notice 不再被旧的 saved `problem`
+  隐藏；`/validate` 必须恰好给出有效 `profile` 或字符串 `problem`；并发保存
+  加单调 token，旧失败不能覆盖新成功；`/state` 必填字段 shape 收紧；
+  discovering 时输入框/Enter/兼容/MSYS2 控件与 Apply 同步 disabled。
+- **semver 与 Node 门禁**：compatcheck 使用标准 `semver`（DSH 范围传
+  `includePrerelease: true` 与加载器一致、Node `||` range 用默认规则），缺 runtime `version` 会失败，并检查
+  **当前进程 Node** 是否满足 `engines.node`；Electron-as-Node 下关闭 ASAR 虚拟化
+  后可直接读取真实归档。系统 Node v24.21.0 现在会被正确拒绝，门禁要用 DSH
+  自带 Node v24.22.3。
+- **测试假绿修复**：real-subprocess 测试替身现在真正镜像 DSH 的
+  `SENSITIVE_ENV_PATTERN` + `DSH_*` scrub，并用 canary 验证真实子进程看不到
+  环境凭据；新增 apply 装配测试（此前无任何顶层 `apply` 自动化）。
+- **文档/截图**：同步架构图与 0.3.1 实现；修正 compat 标注条件、Session 面板
+  用语、发现顺序、日志去重、历史残留文案；清除包含真实账号名/工作区列表及
+  过期 UI 的 12 张历史截图，改用隔离 profile 的 6 张 0.3.1 当前截图（见下）。
+  测试中的 0.3.1 计数、时间线、命令与实际输出重新对齐。
+
+### 环境
+
+| 项 | 值 |
+|---|---|
+| DSH | `0.3.0-rc.4`（Desktop 自带 CLI；`ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE"` 为 Node v24.22.3） |
+| 插件 | 仓库 `0.3.1` 构建；隔离 `DSH_HOME=D:/GitHub/dsh-gitbash-new/.tmp/dsh-home`；profile `gitbash-audit` 从 `web` 模板创建，`plugin --profile gitbash-audit add link:D:/GitHub/dsh-gitbash-new` |
+| 服务 | `http://127.0.0.1:56157`（独立端口，`--no-open`）；临时 `--patch .tmp/probe.patch.yml` 只在隔离运行中挂载 probe |
+| 浏览器 | Chrome `158.0.8127.108`，`--headless=new --remote-debugging-port=56158`，隔离 `.tmp/chrome-ui`；1440×1000，截图只裁剪 `[role=dialog]`（824×800） |
+| 隔离数据 | 临时复制 `.tmp/dsh-home/.credentials.yaml` 只为在隔离 profile 完成已登录 UI；不读取/输出/提交密钥，收尾删除整个 `.tmp` |
+
+### 门禁（DSH Node v24.22.3）
+
+```text
+ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" node_modules/typescript/bin/tsc --noEmit   ✅
+ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" build.mjs                               ✅
+ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" --test tests/*.test.mjs                  178/178 ✅
+ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" scripts/selftest.mjs                     selftest ok（14 项）✅
+ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" scripts/compatcheck.mjs --require        13 组 + manifest/Node/schemastery ✅
+node scripts/compatcheck.mjs --require                                                 exit 1（当前 Node 24.21.0 不满足 engines.node，按设计拒绝）✅
+```
+
+新增测试（相对 0.3.0 的 150）：全局 schema 热变化、无终端 preset、preset 切换、
+pending agent 重试、invalid profile 注销、effect 清理、apply 装配、semver 边界、
+环境凭据 scrub、non-object args、empty truncated stream、客户端 malformed
+validate、overlap save、state shape、notice 可见性等；总计数 178。
+
+### 真实 DSH probe（0.3.1 构建）
+
+- `standard` 会话：`getAll(agent)` 31 项，`bash:true`、`pwsh:false`；
+  `tool:bash` guidance 有官方 exit hint + Windows compat 文案（440 字符），
+  `tool:pwsh` section 为空字符串（retirement 生效），未出现 `bash+pwsh` 并存。
+- 真实 `bash.execute`（无 description）：
+  `stdout="LIVE031_BASH\nMSYSTEM=MINGW64\n/d/GitHub/dsh-gitbash-new\n"`，
+  `exitCode=3`，`compat=true`，`sessionMode=workspace-write`，
+  `cwd=D:\GitHub\dsh-gitbash-new`。
+- 真实后台 job `bash-0b18b985e2f54988`：`echo LIVE031_BG; exit 3` →
+  `status=completed`、`exitCode=3`、`detail="exit code: 3"`。
+- `chat` 会话：`getAll=[]`、`bash=false`、`pwsh=false`、`tool:bash` guidance
+  为空、`tool:pwsh=null`（该 preset 没有终端，也没有被强行塞 shadow）。
+- 与 0.3.0 一样独立验证了设置页；模型文本回合本轮未重试（无 assistant 回复
+  断言），预期仍受 provider 配额限制。
+
+### npm 发布包实装（非 link）
+
+用 `npm pack --pack-destination .tmp` 生成 `riverzh-dsh-gitbash-0.3.1.tgz`
+（40 个文件，597,946 字节，shasum `b720804ac1180f074abe75c7052f36235c8e0ebc`），
+另建隔离 `DSH_HOME=.tmp/tarball-home` / `gitbash-tarball` profile（web 模板），
+`dsh plugin --profile gitbash-tarball add <tarball>` 安装（profile 记录
+`file:...0.3.1.tgz`，安装树 `@riverzh/dsh-gitbash` 版本 0.3.1）后以独立端口
+`56167` 启动并挂临时 probe：
+
+- 认证后 `/api/dsh-gitbash/state` 200：`effective=git|c:\program files\git|MINGW64`、
+  7 个候选、`bashAvailable=true`、`backgroundJobs=true`。
+- `standard` 会话 31 工具，`bash` 在、`pwsh` 不在；真实调用输出
+  `TARBALL031_OK\nMSYSTEM=MINGW64\n/d/GitHub/dsh-gitbash-new\n`，
+  `exitCode=3`，`compat=true`、`sessionMode=workspace-write`，
+  `cwd=D:\GitHub\dsh-gitbash-new`；后台 job `status=completed`、
+  `exitCode=3`、`detail="exit code: 3"`。
+- `chat` 会话 `tools=[]`、`hasBash=false`、`hasPwsh=false`、guidance 为空。
+
+这只验证发布 tarball 的真实安装与运行；远端 provider 的 assistant 文本仍不在本轮
+验证范围。tarball、两个隔离 home、probe、`.tmp` 在收尾时全部删除。
+
+### 截图（当前版本，全部干净）
+
+从隔离 profile 的 General 设置弹层截取，**只含弹层不含侧边栏**；在 UI 中切换
+语言（中文/English）、外观（浅色/深色），并展开 `高级与诊断`：
+
+| 语言 | 浅色 | 深色 | 高级与诊断（深色） |
+|---|---|---|---|
+| 中文 | `docs/images/settings-row-0.3.1-zh-light.png` | `docs/images/settings-row-0.3.1-zh-dark.png` | `docs/images/settings-row-0.3.1-zh-advanced.png` |
+| English | `docs/images/settings-row-0.3.1-en-light.png` | `docs/images/settings-row-0.3.1-en-dark.png` | `docs/images/settings-row-0.3.1-en-advanced.png` |
+
+每张 824×800，截取 General 设置弹层的上半部：Git for Windows 徽章、Shell/
+兼容选择、红字警告；高级图可见平台、sandbox capability、后台任务可用、最近替换
+与安全使用此路径/恢复自动/测试等控件。**六张图都没有截到版本页脚**（需要看版本
+请直接在 UI 底部查看 `当前版本：0.3.0-rc.4`）。旧 12 张图（11 张 0.2.x/0.2.1 图，
+含 8 张泄露账号名/工作区名与 3 张过期下拉/设置图；另有 1 张过期的 0.3.0 设置图）
+已从当前树与 0.3.1 npm 包移除；旧提交与
+已发布旧包不在本次历史重写范围内。
+
+### 本轮明确未覆盖
+
+- 0.3.1 真机未重跑 MSYS2、子智能体、审批弹窗、read-only/strict UI、原生 select
+  弹层截图与远端 execution host；这些在 0.2.x 有历史证据或由本轮单元测试覆盖
+  （本地 host-only 拒绝远端，未在 0.3.1 真机触发）。
+- 预设切换、旧 agent 补装、设置热切换本轮有单元/fake 与真实 ToolsService
+  契约测试，但没有在隔离 DSH 的 UI/API 中逐步操作复现。
+- 模型 provider 仍未返回 assistant 文本；真实工具执行由临时 probe 通过宿主
+  `ctx.tools.get('bash', agent).execute` 驱动，不代表模型回复成功。
+
+测试服务（port 56157）、headless Chrome（port 56158）、临时 probe、隔离
+profile 和复制的凭据在收尾时全部停止并删除；桌面 profile 未改动。

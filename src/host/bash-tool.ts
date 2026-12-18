@@ -169,15 +169,19 @@ function readString(raw: Record<string, unknown>, key: string, violations: strin
  * `ToolArgsError` violations (and their schema-walk order) itself. That keeps
  * the model-facing text identical to the official `bash` tool on DSH 0.3.
  */
-function parseArgs(raw: Record<string, unknown>, advertised: AdvertisedArgs): BashArgs {
+function parseArgs(raw: unknown, advertised: AdvertisedArgs): BashArgs {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    throw toolArgsError(['"arguments" must be an object'])
+  }
+  const record = raw as Record<string, unknown>
   const violations: string[] = []
   // `description` is required in the model-facing schema, but defineTool's
   // execution/replay schema accepts its omission (DSH 0.3.0). Only `command`
   // is required before a tool body runs.
-  if (raw.command === undefined) violations.push('missing required property "command"')
+  if (record.command === undefined) violations.push('missing required property "command"')
   const values: Record<string, unknown> = {}
   for (const key of ARGUMENT_ORDER) {
-    const value = raw[key]
+    const value = record[key]
     if (value !== undefined) values[key] = value
   }
   const description = readString(values, 'description', violations)
@@ -809,7 +813,13 @@ export function createBashTool(runtime: BashToolRuntime): ToolDefinitionLike {
         compat = true
         sessionMode = mode
       }
-      const cwd = resolveWorkdir(args.workdir, await resolveCwd(exec))
+      let cwd: string
+      try {
+        cwd = await resolveWorkdir(args.workdir, await resolveCwd(exec), exec.signal)
+      } catch (error) {
+        if (exec.signal.aborted || (error instanceof Error && error.name === 'AbortError')) throw toolAborted()
+        throw error
+      }
       const env = composeEnv(runtime.profile, process.env, collectDshEnv(exec), runtime.foreignRoots ?? [])
       const jobBacked = args.run_in_background === true || (promote && runtime.jobs !== undefined)
       const limits = resolveLimits(args, cwd, jobBacked)

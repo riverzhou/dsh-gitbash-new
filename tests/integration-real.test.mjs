@@ -83,6 +83,25 @@ test('a host-exported Windows PWD is removed so $PWD stays POSIX', { skip: git =
   assert.equal(result.stdout.text.includes(expectedPwd), true)
 })
 
+test('ambient credentials and DSH_* facts are scrubbed from a real child environment', { skip: git === undefined }, async () => {
+  const keys = ['DEEPSEEK_API_KEY', 'MY_SECRET_TOKEN', 'DSH_TEST_CANARY']
+  const saved = keys.map(key => [key, process.env[key]])
+  process.env.DEEPSEEK_API_KEY = 'canary-api-key'
+  process.env.MY_SECRET_TOKEN = 'canary-secret-token'
+  process.env.DSH_TEST_CANARY = 'canary-dsh-fact'
+  try {
+    const result = await run(git, 'env')
+    assert.equal(result.exitCode, 0)
+    assert.equal(result.stdout.text.includes('canary-'), false)
+    for (const key of keys) assert.equal(result.stdout.text.includes(key), false, key)
+  } finally {
+    for (const [key, value] of saved) {
+      if (value === undefined) delete process.env[key]
+      else process.env[key] = value
+    }
+  }
+})
+
 test('a real foreground timeout is killed and classified', { skip: git === undefined }, async () => {
   const result = await run(git, 'sleep 5', 120)
   assert.equal(result.timedOut, true)

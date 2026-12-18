@@ -380,6 +380,18 @@ test('argument violations carry the official ToolArgsError identity and prefix',
   })
 })
 
+test('non-object arguments report the official schema violation instead of a TypeError', async () => {
+  const tool = createBashTool(runtime())
+  for (const args of [null, undefined, [], 42, 'x']) {
+    await assert.rejects(tool.execute(args, execution()), error => {
+      assert.equal(error.name, 'ToolArgsError')
+      assert.equal(error.code, 'INVALID_ARGS')
+      assert.equal(error.message, 'invalid arguments: "arguments" must be an object')
+      return true
+    })
+  }
+})
+
 test('argument type violations use the dispatcher wording and walk order', async () => {
   const tool = createBashTool(runtime())
   await assert.rejects(
