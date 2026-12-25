@@ -8,7 +8,7 @@
 
 本文是完整使用手册：安装、日常用法、安全边界、设置、排障与开发。
 
-> **基线 DSH：0.3.0-rc.4（`^0.3.0-rc.4`），插件 0.3.2。** 仅 Windows 10/11。插件在
+> **基线 DSH：0.3.0-rc.4（`^0.3.0-rc.4`），插件 0.3.3。** 仅 Windows 10/11。插件在
 > 插件作用域注册一个带工具自有 guidance 的 `bash`，并对每个 agent 的实际可见工具面
 > 对账：有终端的 preset 隐藏 `pwsh`，没有终端的 preset 显式拒绝继承来的 `bash`。
 > preset 切换、设置更改和 pending agent 会自动重新同步。
@@ -63,10 +63,12 @@
 - **Windows 专有的正确性**：`signalNumber << 8` 的退出编码会归一化为
   `[killed by signal: SIGTERM]`；继承来的 Windows `PWD` / `OLDPWD` 用 tombstone
   删除，`pwd` 保持 POSIX。
-- **Assistant 链接里的 Windows shell 路径**：DSH 解析助手 Markdown 图片/文件链接前，
-  Web 客户端先把 `/d/...`、`/cygdrive/d/...`、`D/...`、`D:\...` 与 `<...>`
-  包裹的含空格写法归一为盘符路径。它只包住原 Assistant Markdown delegate，
-  不重画 Chat UI；POSIX 路径不变，也不需要助手提示词约定。
+- **到处都能用的 Windows shell 路径**：`/d/...`、`/cygdrive/d/...`、`D/...`、
+  `D:\...` 与 `<...>` 包裹的含空格写法，现在在 Assistant Markdown（图片/文件卡/
+  悬停预览/右键菜单）、bash `workdir`、DSH 文件与 workspace-file API、`/api/file`
+  以及覆盖旧聊天界面与文件工具的 Host 兼容层中都指向同一文件。客户端 wrapper
+  复用原 Assistant Markdown delegate，Host 层包住原始 `ctx.fs` 路径方法，
+  都不重画 Chat UI；POSIX 路径不变，也不需要助手提示词约定。
 - **DSH 原生显示**：终端卡片、Session 面板、job 卡片和子智能体卡片都由 DSH
   渲染。插件只注册 `bash` 工具并给出 `meta.cwd`，只包一层 Assistant Markdown
   路径 delegate，不自绘聊天 UI。
@@ -75,7 +77,7 @@
 - **显式安全**：绝不静默放宽权限——`workspace-write` 下以完全访问运行并在结果里
   标注 `[compat: ...]`，`read-only` 拒绝，`strict` 只允许 `danger-full-access`。
   详见[安全边界](#安全边界先读)。
-- **已在 DSH 0.3.0-rc.4 / 插件 0.3.2 验证**：184 个单元/集成用例（含真实
+- **已在 DSH 0.3.0-rc.4 / 插件 0.3.3 验证**：190 个单元/集成用例（含真实
   `ToolsService` 限制与动态 schema 契约、真实 React 19 渲染、apply 装配与
   环境凭据 scrub canary）、`selftest` 14 项、13 组部署契约 bundle。全新隔离
   DSH 0.3.0-rc.4 profile 加载本插件后真实执行了 Git Bash（`MINGW64`）、退出码 3 的
@@ -135,7 +137,7 @@ set "DSH_CLI=%LOCALAPPDATA%\Programs\DeepSeek Harness\resources\runtime\cli\bin\
 ### 从 npm 安装（已发布）
 
 ```bat
-%DSH_CLI% plugin --profile desktop add @riverzh/dsh-gitbash@0.3.2
+%DSH_CLI% plugin --profile desktop add @riverzh/dsh-gitbash@0.3.3
 ```
 
 最新版可用 `@riverzh/dsh-gitbash@latest`。
@@ -572,7 +574,7 @@ Git/MSYS2、审批、沙箱与 UI 证据作为历史保留。
 pnpm install
 pnpm build        # lib/index.js + lib/client.js
 pnpm check        # tsc --noEmit
-pnpm test         # node:test；184 个用例，含真实 Git/MSYS2 与真实 DSH ToolsService 契约
+pnpm test         # node:test；190 个用例，含真实 Git/MSYS2 与真实 DSH ToolsService 契约
 pnpm selftest     # 纯逻辑自测，不需要 DSH（14 项）
 pnpm compatcheck  # 契约字符串核对；需使用满足 engines.node 的 Node
 ```

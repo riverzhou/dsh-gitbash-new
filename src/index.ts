@@ -11,6 +11,7 @@ import { createDiscoveryCache } from './host/discover.ts'
 import { registerGlobalBash, registerReplacement } from './host/replace.ts'
 import { registerRoutes } from './host/routes.ts'
 import { diag, diagFile } from './host/diag.ts'
+import { installFsPathCompat } from './host/fs-paths.ts'
 import type { HostContextLike, ShellServiceLike } from './host/types.ts'
 import type { CapabilityView, ReplaceView } from './shared/protocol.ts'
 
@@ -92,6 +93,16 @@ export function apply(ctx: HostContextLike, config?: unknown): void {
     bashAvailable,
   })
 
+  // Extend the same Windows shell-path syntax to every Host filesystem
+  // consumer: old chat surfaces, /api/file, workspace-file RPCs and DSH's file
+  // tools all resolve through ctx.fs.
+  try {
+    const disposeFsPaths = installFsPathCompat(ctx)
+    ctx.effect?.(() => disposeFsPaths, 'dsh-gitbash: fs path compatibility')
+  } catch (error) {
+    diag(`fs-paths: install failed: ${messageOf(error)}`)
+  }
+
   // One plugin-scope registration, inherited by every agent. Keeping bash out
   // of each agent's own tool layer lets preset/parent/subagent restrictions
   // filter it, and its `guidance` ties the prompt section to that visibility.
@@ -147,3 +158,4 @@ export { registerGlobalBash, registerReplacement, replaceTerminalTool, probeCapa
 export { registerRoutes } from './host/routes.ts'
 export { diag, diagFile } from './host/diag.ts'
 export { normalizeLinkPath } from './shared/linkpath.ts'
+export { installFsPathCompat, normalizeFsPath, workspaceAliasCandidates } from './host/fs-paths.ts'

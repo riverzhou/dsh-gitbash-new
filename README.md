@@ -11,7 +11,7 @@ escalation, terminal cards, PTC and `meta.cwd`.
 This is the complete user manual and reference. It covers installation, daily
 usage, the security model, settings, troubleshooting and development.
 
-> **DSH 0.3.0-rc.4 baseline (`^0.3.0-rc.4`), plugin 0.3.2.** Windows 10/11 only.
+> **DSH 0.3.0-rc.4 baseline (`^0.3.0-rc.4`), plugin 0.3.3.** Windows 10/11 only.
 > The plugin registers one plugin-scope `bash` tool with tool-owned guidance and
 > reconciles each agent's visible tool surface: terminal presets hide `pwsh`;
 > presets without a terminal explicitly deny the inherited `bash`. Preset
@@ -73,12 +73,14 @@ usage, the security model, settings, troubleshooting and development.
 - **Windows-specific correctness**: the `signalNumber << 8` exit encoding
   becomes `[killed by signal: SIGTERM]`, and inherited Windows `PWD` /
   `OLDPWD` are tombstoned so `pwd` stays POSIX.
-- **Windows shell paths in assistant links**: before DSH resolves an
-  assistant's Markdown image or file link, the Web client normalizes the
-  Windows shell spellings `/d/...`, `/cygdrive/d/...`, `D/...`, `D:\...`
-  and `<...>`-wrapped paths with spaces into drive-qualified paths. It wraps
-  the original Assistant Markdown delegate instead of redrawing Chat UI;
-  POSIX paths are unchanged and no assistant prompt convention is required.
+- **Windows shell paths everywhere**: `/d/...`, `/cygdrive/d/...`, `D/...`,
+  `D:\...` and `<...>`-wrapped paths with spaces now mean the same file in
+  Assistant Markdown (images/file cards/previews/context menus), the bash
+  `workdir`, DSH file and workspace-file APIs, `/api/file`, and the Host
+  compatibility layer for older chat surfaces and file tools. The client
+  wrapper reuses the original Assistant Markdown delegate and the Host layer
+  wraps the raw `ctx.fs` path methods without redrawing Chat UI. POSIX paths
+  are unchanged and no assistant prompt convention is required.
 - **Native DSH display**: terminal cards, the Session panel, job cards and
   subagent cards are rendered by DSH
   itself — the plugin registers a `bash` tool with `meta.cwd` and wraps only
@@ -89,7 +91,7 @@ usage, the security model, settings, troubleshooting and development.
   runs bash unconfined and labels the result with `[compat: ...]`, `read-only`
   refuses, and `strict` allows only `danger-full-access`. See
   [Security model](#security-model-read-this-first).
-- **Verified on DSH 0.3.0-rc.4, plugin 0.3.2**: 184 unit/integration tests
+- **Verified on DSH 0.3.0-rc.4, plugin 0.3.3**: 190 unit/integration tests
   (including real `ToolsService` restriction and dynamic-schema contracts, a
   real React 19 render, apply wiring and environment-scrub canaries),
   `selftest` 14 checks, and 13 deployed contract bundle groups. A fresh isolated
@@ -150,7 +152,7 @@ Reopen DSH, then hard-refresh the Web UI (`Ctrl+Shift+R`).
 ### From npm (published)
 
 ```bat
-%DSH_CLI% plugin --profile desktop add @riverzh/dsh-gitbash@0.3.2
+%DSH_CLI% plugin --profile desktop add @riverzh/dsh-gitbash@0.3.3
 ```
 
 Use `@riverzh/dsh-gitbash@latest` for the newest release.
@@ -653,7 +655,7 @@ Earlier 0.2.x Git/MSYS2, approval, sandbox and UI evidence is historical.
 pnpm install
 pnpm build        # lib/index.js + lib/client.js
 pnpm check        # tsc --noEmit
-pnpm test         # node:test; 184 tests, including real Git/MSYS2 and real DSH ToolsService contracts
+pnpm test         # node:test; 190 tests, including real Git/MSYS2 and real DSH ToolsService contracts
 pnpm selftest     # pure-logic checks, no DSH needed (14 checks)
 pnpm compatcheck  # contract-string check; requires a Node satisfying engines.node
 ```

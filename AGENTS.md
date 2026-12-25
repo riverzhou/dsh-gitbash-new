@@ -15,8 +15,8 @@
 | 文件 | 插件源码 + 构建产物 `lib/` + 文档/测试/脚本（见 §3） |
 | 源码 / 技术栈 | TypeScript（host ESM + client bundle）+ esbuild；`lib/` 已构建并入库 |
 | 项目定位 | ✅ **已确定并实现**（见 §1；设计见 `docs/DESIGN.md`） |
-| 版本 / 许可 | `0.3.2` / `GPL-3.0-only` |
-| 验证 | `pnpm test` 184/184（含真实 DSH ToolsService 限制/动态 schema 契约、React 19 渲染、apply 装配、环境凭据 scrub、Assistant Markdown 路径归一 wrapper）；`pnpm selftest` 14/14；用 DSH Node 跑 `compatcheck --require` 通过（运行时 `0.3.0-rc.5`，range `^0.3.0-rc.4`，13 组部署产物 + manifest/Node/schemastery 核对）；系统 Node v24.21.0 被 `engines.node` 正确拒绝。0.3.1 隔离真机：standard 31 工具（bash 在、pwsh 不在）、Chat 无终端/无 guidance、真实 Git Bash（MINGW64、exit 3）/compat、后台 job `exitCode:3`、guidance；6 张中文/English×light/dark/advanced 真实 Chromium 设置截图；模型 assistant 文本本轮未重试（0.3.0 provider 402）；历史证据见 `docs/SMOKE.md` |
+| 版本 / 许可 | `0.3.3` / `GPL-3.0-only` |
+| 验证 | `pnpm test` 190/190（含真实 DSH ToolsService 限制/动态 schema 契约、React 19 渲染、apply 装配、环境凭据 scrub、Assistant Markdown 路径归一 wrapper、Host `ctx.fs` 路径适配与 Cordis 代理测试）；`pnpm selftest` 14/14；用 DSH Node 跑 `compatcheck --require` 通过（运行时 `0.3.0-rc.5`，range `^0.3.0-rc.4`，13 组部署产物 + manifest/Node/schemastery 核对）；系统 Node v24.21.0 被 `engines.node` 正确拒绝。0.3.1 隔离真机：standard 31 工具（bash 在、pwsh 不在）、Chat 无终端/无 guidance、真实 Git Bash（MINGW64、exit 3）/compat、后台 job `exitCode:3`、guidance；6 张中文/English×light/dark/advanced 真实 Chromium 设置截图；模型 assistant 文本本轮未重试（0.3.0 provider 402）；历史证据见 `docs/SMOKE.md` |
 | 平台 | Windows 10（19045）/ Git for Windows 2.56（bash 5.3.15）/ MSYS2 5.3.20（UCRT64） |
 | 运行时 | 系统 Node v24.21.0（低于新 DSH 下限，仅 pnpm 包装）；DSH 自带运行时 Node v24.22.3；DSH 桌面运行时 `0.3.0-rc.5`（compatcheck 2026-12-26 实测；范围 `^0.3.0-rc.4` 仍满足） |
 | 已知硬约束 | Git Bash/MSYS2 无法在 DSH Windows ACL 沙箱内启动；兼容模式策略见 §1 与 README |
@@ -109,7 +109,8 @@ dsh-gitbash-new/
 │   │   ├── bash-tool.ts   # 工具定义（JSON Schema 参数/输出、execute、presenter）
 │   │   ├── replace.ts     # 插件作用域 global bash + 动态 schema；per-agent/preset 对账、pending 重试与释放
 │   │   ├── routes.ts      # /api/dsh-gitbash/{state,discover,validate}
-│   │   └── diag.ts        # %TEMP%\dsh-gitbash.log
+│   │   ├── diag.ts        # %TEMP%\dsh-gitbash.log
+│   │   └── fs-paths.ts    # Host ctx.fs 的 Windows 路径兼容（resolve/lstat 包装）
 │   └── client/
 │       ├── index.ts       # settings.general.item 注册 + configForms.whileServed
 │       ├── chat-links.tsx # shadow assistant-step，包原 Markdown delegate 做路径归一
@@ -121,7 +122,7 @@ dsh-gitbash-new/
 │       └── types.ts       # 客户端契约窄化
 ├── tests/
 │   ├── helpers/           # fake / real subprocess
-│   └── *.test.mjs         # 184 个 node:test 用例（含真实 Git/MSYS2、官方 ToolsService 契约、React 19、apply 装配、链接路径 wrapper）
+│   └── *.test.mjs         # 190 个 node:test 用例（含真实 Git/MSYS2、官方 ToolsService 契约、React 19、apply 装配、链接路径 wrapper、Host 路径适配）
 ├── scripts/
 │   ├── selftest.mjs       # 纯逻辑自测
 │   └── compatcheck.mjs    # 对 app.asar 里的官方产物做契约字符串核对；semver/当前 Node 门禁
@@ -448,7 +449,7 @@ dsh-gitbash-new/
     - 测试 helper `tests/helpers/real-subprocess.mjs` 必须照 DSH
       `SENSITIVE_ENV_PATTERN` + `DSH_*` 跳过，不能让明文 canary 借 helper 的
       `...process.env` 假绿；`composeEnv` 只显式返回 override/tombstone，不能复制情境凭据。
-    - 版本清单：`package.json`/manifest test/README/CHANGELOG 为 0.3.2；`devDependencies`
+    - 版本清单：`package.json`/manifest test/README/CHANGELOG 为 0.3.3；`devDependencies`
       已含 `semver@^7.8.6`（仅 dev，compatcheck 使用）；`pnpm-workspace.yaml` 只保留当前
       lockfile 仍在用的 16 条 `minimumReleaseAgeExclude`。别加回已移除的 testkit 残留豁免。
     - `lib/` 必须与最终 `src/` 同提交；发布前跑 `npm pack --dry-run`、检查 tarball
@@ -473,3 +474,16 @@ dsh-gitbash-new/
     自动 no-op，不阻断设置行。测试：`tests/linkpath.test.mjs`（各写法 × 有无空格 ×
     workspace 内/外）与 `tests/client-chat-links.test.mjs`（真实 React 19 渲染，
     delegate/trigger/node props 与 slot 元数据复制）。
+
+46. **Host 级路径兼容与 workdir 别名（0.3.3）**：`src/host/fs-paths.ts` 的
+    `installFsPathCompat(ctx)` 在 apply 时以及 `internal/service` 的 `fs` 替换时，
+    对 raw `ctx.fs`（通过 `Symbol.for('cordis.original')` 剥掉 Cordis service proxy）
+    包装 `resolve`/`lstat`，并保存原方法；插件 dispose 必须在当前方法仍为 wrapper 时
+    恢复。`normalizeFsPath` 复用 `normalizeLinkPath`，并映射 `~/...` / `/tmp/...`；
+    `resolve` 对已知 Workspace root 的双根形态（`<root>\D/GitHub/...`）生成候选，
+    仅当字面路径不存在且候选存在时采用；已有字面路径永远优先。已知 root 来自
+    `opts.cwd`、`workingDirectory.get(agent.session)` 与 session header cwd。
+    `resolveWorkdir` 也使用同一 `normalizeLinkPath`（支持无冒号盘符、`/cygdrive`、
+    引号、`~`、`/tmp`），并归一 legacy MSYS 形态的 session cwd。测试：
+    `tests/fs-paths.test.mjs`（含真实 Cordis proxy 与 late `internal/service`）、
+    `tests/env.test.mjs` 的 workdir 别名矩阵；这些 Node 测试不依赖已安装的 DSH runtime。

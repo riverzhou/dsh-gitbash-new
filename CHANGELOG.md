@@ -3,6 +3,25 @@
 All notable changes to this project are documented here. One version per
 entry; the Git history is the evidence.
 
+## 0.3.3 — 2026-12-26
+
+### Windows shell paths across the Host
+
+- **Workdir and session cwd**: `resolveWorkdir` now uses the shared
+  `normalizeLinkPath` rules, so `D/...`, `/d/...`, `/cygdrive/d/...`,
+  `D:\...`, angle-wrapped paths and `~/...` / `/tmp` all resolve; a legacy
+  MSYS-form session cwd is normalized before it becomes a spawn cwd.
+- **Host filesystem compatibility**: the plugin installs raw `ctx.fs.resolve`
+  / `lstat` adapters (also for a service supplied later through
+  `internal/service`). `/api/file`, DSH file tools, workspace-file RPCs and
+  old chat/user-message/document-preview surfaces now normalize aliases and
+  repair known-workspace double-root paths. Literal existing paths always win;
+  candidates are tried only when the literal path is absent.
+- The existing single entry (`normalizeLinkPath`) stays the only spelling
+  grammar; no Agent prompt convention is required and POSIX semantics are
+  untouched. Tests now cover the Host adapter through a real Cordis service
+  proxy and the workdir alias matrix (190 total).
+
 ## 0.3.2 — 2026-12-26
 
 ### Assistant Markdown path normalization (client)

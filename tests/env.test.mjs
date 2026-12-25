@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { composeEnv, composePath, posixToWindows, resolveWorkdir } from '../lib/index.js'
 
@@ -34,6 +34,13 @@ test('resolveWorkdir accepts Windows, POSIX-drive, relative, and rejects unmappe
   assert.equal(await resolveWorkdir('sub', root), join(root, 'sub'))
   const drive = root.replace(/\\/g, '/').replace(/^([A-Za-z]):/, '/$1')
   assert.equal(await resolveWorkdir(drive, root), root)
+  const slash = root.replace(/\\/g, '/')
+  const noColon = slash.replace(/^([A-Za-z]):/, '$1')
+  assert.equal(await resolveWorkdir(noColon, root), normalizeExpected(root))
+  assert.equal(await resolveWorkdir(`<${slash}>`, root), normalizeExpected(root))
+  assert.equal(await resolveWorkdir(undefined, slash.replace(/^([A-Za-z]):/, '/$1')), normalizeExpected(root))
+  assert.equal(await resolveWorkdir('~', root), normalizeExpected(homedir()))
+  assert.equal(await resolveWorkdir('/tmp', root), normalizeExpected(tmpdir()))
   assert.equal(await resolveWorkdir(`"${root}"`, undefined), root)
   assert.equal(await resolveWorkdir(`'${root}'`, undefined), root)
   await assert.rejects(resolveWorkdir('/home/river', root), /absolute POSIX path/)
@@ -41,6 +48,10 @@ test('resolveWorkdir accepts Windows, POSIX-drive, relative, and rejects unmappe
   await assert.rejects(resolveWorkdir('C:', root), /drive-relative/)
   await assert.rejects(resolveWorkdir(join(root, 'missing'), root), /does not exist/)
 })
+
+function normalizeExpected(value) {
+  return value.replace(/\//g, '\\')
+}
 
 test('resolveWorkdir rejects UNC/device paths before filesystem I/O', async () => {
   for (const value of [String.raw`\\server\share`, String.raw`\\?\C:\work`, '//server/share']) {

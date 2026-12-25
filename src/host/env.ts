@@ -10,6 +10,7 @@ import { stat as statAsync } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { normalize, resolve, sep } from 'node:path'
 import { stripMatchingQuotes } from '../shared/protocol.ts'
+import { normalizeLinkPath } from '../shared/linkpath.ts'
 import type { BashProfile } from './discover.ts'
 
 /** A workdir the caller asked for cannot be represented as a Windows cwd. */
@@ -208,6 +209,17 @@ function isPosixAbsolute(path: string): boolean {
   return path.startsWith('/')
 }
 
+/** Normalize a session directory reported by the Host, including a legacy MSYS spelling. */
+function normalizeSessionCwd(raw: string): string {
+  const normalized = normalizeLinkPath(raw, { windows: true })
+  if (isWindowsAbsolute(normalized)) return normalized
+  if (isPosixAbsolute(normalized) || normalized === '~' || normalized.startsWith('~/')) {
+    const converted = posixToWindows(normalized)
+    if (isWindowsAbsolute(converted)) return converted
+  }
+  return normalized
+}
+
 /**
  * Resolve the effective spawn cwd (always a Windows absolute path).
  *
@@ -221,8 +233,9 @@ export async function resolveWorkdir(
   sessionCwd: string | undefined,
   signal?: AbortSignal,
 ): Promise<string> {
+  const rawBase = sessionCwd !== undefined && sessionCwd.length > 0 ? sessionCwd : process.cwd()
+  const base = normalizeSessionCwd(rawBase)
   if (requested === undefined || requested.trim().length === 0) {
-    const base = sessionCwd !== undefined && sessionCwd.length > 0 ? sessionCwd : process.cwd()
     return assertDirectory(base, signal)
   }
   const value = stripMatchingQuotes(requested)
@@ -240,11 +253,14 @@ export async function resolveWorkdir(
       `workdir ${JSON.stringify(value)} is drive-relative; use an absolute path such as C:\\... or a path relative to the session cwd`,
     )
   }
+  // Accept the same Windows shell spellings as Assistant Markdown: D/GitHub,
+  // /D/GitHub, /cygdrive/d/GitHub, D:\GitHub and angle-wrapped paths.
+  const normalized = normalizeLinkPath(value, { cwd: base, windows: true })
   let windows: string | undefined
-  if (isWindowsAbsolute(value)) {
-    windows = value
-  } else if (isPosixAbsolute(value)) {
-    const converted = posixToWindows(value)
+  if (isWindowsAbsolute(normalized)) {
+    windows = normalized
+  } else if (isPosixAbsolute(normalized) || normalized === '~' || normalized.startsWith('~/')) {
+    const converted = posixToWindows(normalized)
     if (!isWindowsAbsolute(converted)) {
       throw new BashPathError(
         `workdir ${JSON.stringify(value)} is an absolute POSIX path without a drive mapping; `
@@ -253,8 +269,7 @@ export async function resolveWorkdir(
     }
     windows = converted
   } else {
-    const base = sessionCwd !== undefined && sessionCwd.length > 0 ? sessionCwd : process.cwd()
-    windows = resolve(base, value)
+    windows = resolve(base, normalized)
   }
   return assertDirectory(windows, signal)
 }
