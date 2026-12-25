@@ -3,7 +3,7 @@
 All notable changes to this project are documented here. One version per
 entry; the Git history is the evidence.
 
-## Unreleased
+## 0.3.2 — 2026-12-26
 
 ### Assistant Markdown path normalization (client)
 
