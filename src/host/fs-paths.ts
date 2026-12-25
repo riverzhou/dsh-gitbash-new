@@ -1,13 +1,12 @@
 /**
  * Host-side compatibility for Windows shell path spellings.
  *
- * The client wrapper canonicalizes Assistant Markdown before DSH's resolver
- * sees it. This host layer covers the remaining consumers: old chat surfaces,
- * `/api/file`, DSH's file tools and workspace-file RPCs all eventually call
- * `ctx.fs.resolve` / `lstat`. Patch those two path-taking methods on the raw
- * filesystem service so an alias or a workspace-prefixed double root reaches
- * the same file. Existing paths always win; the alias is only attempted when
- * the literal path is absent.
+ * DSH's UI, `/api/file`, file tools and workspace-file RPCs all eventually
+ * call `ctx.fs.resolve` / `lstat`. Patch those two path-taking methods on the
+ * raw filesystem service so an alias or a workspace-prefixed double root
+ * reaches the same file. Existing paths always win; the alias is only
+ * attempted when the literal path is absent. This is the plugin's only path
+ * compatibility seam: the client has no slot wrapper and no custom resolver.
  */
 import { diag } from './diag.ts'
 import { posixToWindows } from './env.ts'
@@ -42,7 +41,7 @@ function rawFileSystem(value: unknown): FileSystemPathsLike | undefined {
 
 const WINDOWS_DRIVE_PATH = /^[A-Za-z]:[\\/]/u
 
-/** Normalize one path argument with the same single spelling rules as the client. */
+/** Normalize one Host path argument with the shared Windows spelling grammar. */
 export function normalizeFsPath(path: string, cwd?: string): string {
   if (path.length === 0) return path
   const normalized = cwd !== undefined
@@ -66,7 +65,7 @@ function slashed(value: string): string {
  * as relative: `<workspace>\\D/GitHub/...`. Only a known Workspace root can
  * authorize this repair, so an ordinary missing path never becomes a drive
  * path by itself.
- * @param path - an absolute, slash-normalized Windows path.
+ * @param path - an absolute Windows path (either slash spelling).
  * @param roots - known Session working directories.
  * @returns candidate absolute drive paths in discovery order.
  */
@@ -76,15 +75,17 @@ export function workspaceAliasCandidates(path: string, roots: Iterable<string>):
   const candidates = new Set<string>()
   for (const rawRoot of roots) {
     if (rawRoot.length === 0) continue
-    const normalizedRoot = slashed(rawRoot).replace(/\/+$/u, '')
-    if (!WINDOWS_DRIVE_PATH.test(normalizedRoot)) continue
-    if (normalizedPath.length <= normalizedRoot.length + 1) continue
-    if (normalizedPath.slice(0, normalizedRoot.length).toLowerCase() !== normalizedRoot.toLowerCase()) continue
-    if (normalizedPath[normalizedRoot.length] !== '/') continue
+    const trimmedRoot = slashed(rawRoot).replace(/\/+$/u, '')
+    // Keep one trailing separator for prefix checks; this also covers a
+    // workspace rooted directly at a drive, e.g. D:\ (trimmedRoot === 'D:').
+    const rootPrefix = `${trimmedRoot}/`
+    if (!WINDOWS_DRIVE_PATH.test(rootPrefix)) continue
+    if (normalizedPath.length <= rootPrefix.length) continue
+    if (normalizedPath.slice(0, rootPrefix.length).toLowerCase() !== rootPrefix.toLowerCase()) continue
     // A document preview can join the alias below its own subdirectory, not
     // only directly below the workspace root; check every boundary inside the
     // known root so that `<root>/docs/D/GitHub/...` also repairs.
-    for (let index = normalizedRoot.length; index < path.length - 2; index += 1) {
+    for (let index = rootPrefix.length - 1; index < path.length - 2; index += 1) {
       const separator = path[index]
       if (separator !== '/' && separator !== '\\') continue
       const tail = path.slice(index + 1)
@@ -99,6 +100,11 @@ export function workspaceAliasCandidates(path: string, roots: Iterable<string>):
 /** A fast reject so normal absolute paths never query the agent roots. */
 function mayContainAliasSegment(path: string): boolean {
   return /[\\/][A-Za-z][\\/]/u.test(path)
+}
+
+/** A bare drive-letter relative spelling such as `D/GitHub/...` or `A/file.txt`. */
+function isRelativeDriveAlias(path: string): boolean {
+  return /^[A-Za-z][\\/]/u.test(path)
 }
 
 /**
@@ -144,12 +150,7 @@ export function installFsPathCompat(ctx: HostContextLike): () => void {
     const originalStat = raw.stat
 
     const exists = async (target: unknown, signal: AbortSignal | undefined): Promise<boolean> => {
-      try {
-        return await originalStat.call(raw, target, signal) !== undefined
-      } catch (error) {
-        if (signal?.aborted === true) throw error
-        return false
-      }
+      return await originalStat.call(raw, target, signal) !== undefined
     }
 
     const candidatesFor = (path: string, cwd: unknown): string[] => {
@@ -161,6 +162,22 @@ export function installFsPathCompat(ctx: HostContextLike): () => void {
       const cwd = typeof opts?.cwd === 'string' ? opts.cwd : undefined
       rememberRoot(cwd)
       const normalized = normalizeFsPath(path, cwd)
+      // Bare drive-letter relative paths are ambiguous. If the literal
+      // workspace-relative path exists, it must keep winning over an alias to
+      // another drive (e.g. a real `A/file.txt` directory beside this file).
+      if (cwd !== undefined && normalized !== path && isRelativeDriveAlias(path)) {
+        const literalTarget = await originalResolve.call(raw, path, opts)
+        let literalExists = true
+        try {
+          literalExists = await exists(literalTarget, opts?.signal)
+        } catch (error) {
+          if (opts?.signal?.aborted === true) throw error
+          // A permission or metadata error is not evidence that the literal
+          // path is absent; preserve the literal target and let the caller
+          // surface the original error.
+        }
+        if (literalExists) return literalTarget
+      }
       const candidates = candidatesFor(normalized, cwd)
       if (candidates.length === 0) return originalResolve.call(raw, normalized, opts)
       const literalTarget = await originalResolve.call(raw, normalized, opts)
@@ -169,6 +186,7 @@ export function installFsPathCompat(ctx: HostContextLike): () => void {
         literalExists = await exists(literalTarget, opts?.signal)
       } catch (error) {
         if (opts?.signal?.aborted === true) throw error
+        // Same rule as above: an unreadable literal is still the literal path.
       }
       if (literalExists) return literalTarget
       for (const candidate of candidates) {
@@ -186,6 +204,10 @@ export function installFsPathCompat(ctx: HostContextLike): () => void {
       const cwd = typeof opts?.cwd === 'string' ? opts.cwd : undefined
       rememberRoot(cwd)
       const normalized = normalizeFsPath(path, cwd)
+      if (cwd !== undefined && normalized !== path && isRelativeDriveAlias(path)) {
+        const literal = await originalLstat.call(raw, path, opts, signal)
+        if (literal !== undefined) return literal
+      }
       const result = await originalLstat.call(raw, normalized, opts, signal)
       if (result !== undefined) return result
       for (const candidate of candidatesFor(normalized, cwd)) {

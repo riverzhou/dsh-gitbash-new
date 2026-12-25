@@ -253,9 +253,19 @@ export async function resolveWorkdir(
       `workdir ${JSON.stringify(value)} is drive-relative; use an absolute path such as C:\\... or a path relative to the session cwd`,
     )
   }
-  // Accept the same Windows shell spellings as Assistant Markdown: D/GitHub,
+  // Accept the shared Windows shell spellings: D/GitHub,
   // /D/GitHub, /cygdrive/d/GitHub, D:\GitHub and angle-wrapped paths.
   const normalized = normalizeLinkPath(value, { cwd: base, windows: true })
+  if (normalized !== value && /^[A-Za-z][\\/]/.test(value)) {
+    // A literal workspace-relative `A/sub` directory must beat the ambiguous
+    // drive alias `A:/sub`; fall through only when the literal path is absent.
+    try {
+      return await assertDirectory(resolve(base, value), signal)
+    } catch (error) {
+      if (signal?.aborted) throw error
+      if (!(error instanceof BashPathError) || !error.message.includes('does not exist')) throw error
+    }
+  }
   let windows: string | undefined
   if (isWindowsAbsolute(normalized)) {
     windows = normalized

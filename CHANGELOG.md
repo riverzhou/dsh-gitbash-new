@@ -3,6 +3,20 @@
 All notable changes to this project are documented here. One version per
 entry; the Git history is the evidence.
 
+## 0.4.1 — 2026-12-26
+
+### Path-adapter edge correctness from review
+
+- A literal workspace-relative path such as `A/file.txt` or workdir `A/sub`
+  now wins over the ambiguous bare-drive alias `A:/...` when the literal path
+  exists. This fixes existing single-letter top-level directories being
+  redirected to another drive.
+- `workspaceAliasCandidates` normalizes trailing separators and also handles a
+  workspace rooted at a drive (`D:\`); stat/metadata errors are no longer
+  treated as proof that a literal path is absent.
+- Stale client-wrapper comments and docs were corrected after the 0.4.0
+  removal; the tests/doc counts are 188.
+
 ## 0.4.0 — 2026-12-26
 
 ### One path adapter, no client UI wrapper

@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { homedir, tmpdir } from 'node:os'
+import { win32 } from 'node:path'
 import { Context, Service } from '@deepseek-ai/cordis'
 import {
   installFsPathCompat, normalizeFsPath, workspaceAliasCandidates,
@@ -14,15 +15,21 @@ function key(path) {
   return path.replaceAll('\\', '/').toLowerCase()
 }
 
+function fromCwd(path, opts) {
+  return win32.isAbsolute(path) ? path : win32.resolve(opts?.cwd ?? CWD, path)
+}
+
 function makeFakeFileSystem(files) {
   const existing = new Set(files.map(key))
   const originals = {}
   const fs = {
     originals,
-    resolve(path) {
+    resolve(path, opts) {
+      path = fromCwd(path, opts)
       return Promise.resolve({ displayPath: path, targetKey: path })
     },
-    lstat(path) {
+    lstat(path, opts) {
+      path = fromCwd(path, opts)
       return Promise.resolve(existing.has(key(path)) ? { path } : undefined)
     },
     stat(target) {
@@ -71,6 +78,7 @@ test('workspaceAliasCandidates only repairs a known workspace prefix', () => {
     [CANONICAL])
   assert.deepEqual(workspaceAliasCandidates(CANONICAL, [CWD]), [])
   assert.deepEqual(workspaceAliasCandidates(String.raw`C:\other\D/GitHub/a.png`, [CWD]), [])
+  assert.deepEqual(workspaceAliasCandidates('D:/D/GitHub/GT7PS5UE5/refs/a b.png', ['D:\\']), [CANONICAL])
 })
 
 test('the host filesystem adapter normalizes /D aliases and repairs old-client double roots', async () => {
@@ -109,6 +117,24 @@ test('an existing literal path wins over an ambiguous alias repair for writes an
     const target = await fs.resolve(literal)
     assert.equal(target.displayPath, literal)
     assert.equal((await fs.lstat(literal))?.path, literal)
+  } finally {
+    dispose()
+  }
+})
+
+test('a relative single-letter directory wins over a bare-drive alias', async () => {
+  const literal = 'D:/GitHub/GT7PS5UE5/A/file.txt'
+  const lookalikeDrive = 'A:/file.txt'
+  const fs = makeFakeFileSystem([literal, lookalikeDrive])
+  const ctx = makeContext(fs)
+  const dispose = installFsPathCompat(ctx)
+  try {
+    const target = await fs.resolve('A/file.txt', { cwd: CWD })
+    assert.equal(key(target.displayPath), key(literal))
+    assert.equal(key((await fs.lstat('A/file.txt', { cwd: CWD }))?.path), key(literal))
+    // With no literal path, the same spelling still resolves to the drive alias.
+    const alias = await fs.resolve('D/GitHub/GT7PS5UE5/refs/a b.png', { cwd: CWD })
+    assert.equal(alias.displayPath, CANONICAL)
   } finally {
     dispose()
   }

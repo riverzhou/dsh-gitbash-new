@@ -513,7 +513,10 @@ DSH Web 的 Assistant Markdown 在解析本地图片/文件链接时，会把 au
   宿主 home/temp。`resolve` / `lstat` 对已知 Workspace root 下**任意边界**开始的
   别名后缀生成候选（`workspaceAliasCandidates`，如 `<root>\\D/GitHub/...` 与
   `<root>\\docs/D/GitHub/...`）。**已有字面路径永远优先**；仅当字面路径不存在且
-  候选存在时采用。Root 来源为 `opts.cwd`、`workingDirectory.get(agent.session)`
+  候选存在时采用。对裸盘符相对写法 `A/sub`，Host 先尝试字面 workspace 相对路径
+  （`resolveWorkdir` 也如此），避免真实单字母目录被误重定向；非 abort 的 stat
+  错误不当作“不存在”。Root 尾分隔符与 drive-root `D:\\` 归一；Root 来源为
+  `opts.cwd`、`workingDirectory.get(agent.session)`
   与 session header cwd，因此 `/api/file` 没有 cwd 也能修调用。
 - Assistant Markdown / 用户消息 / 文档预览不再有专门 wrapper：DSH 旧
   `resolveWorkspacePath` 生成的 `/D/...` 或双根路径会进入 `/api/file` 或 session
@@ -618,7 +621,7 @@ DSH Web 的 Assistant Markdown 在解析本地图片/文件链接时，会把 au
 
 ## 9. 打包与安装
 
-- npm 包名：`@riverzh/dsh-gitbash`（DSH entry id 仍是 `dsh-gitbash`）；`0.1.0` 是内部实现基线，`0.2.0` 是首个公开发布版本，`0.2.1` 为审计修复版，`0.2.2` 修复 Windows 信号/`PWD` 与设置页浅深色，`0.2.3` 同步 DSH 0.2.2 契约，`0.2.4`/`0.2.5`/`0.2.6` 为三轮审计修复版，`0.2.7` 同步 DSH 0.2.2-rc.3 的错误语义与失败保真，`0.2.8` 为全库审计/回归/截图发布，`0.3.0` 同步 DSH 0.3.0-rc.4（global tools/guidance/React 19/Node 24.22.3/新错误语义/主题与 job exitCode），`0.3.1` 为全量代码/文档/截图审计发布（preset 工具面对账、热 schema、pending 重试、异步 workdir、fail-closed compat、semver/Node 兼容门禁与隐私截图清理），`0.3.2` 曾为 Assistant Markdown Windows shell 链接路径的 client-only 归一修复（`assistant-step` wrapper + `normalizeLinkPath`），`0.3.3` 把同一路径语法扩到 Host `ctx.fs`、`/api/file`、文件工具与 bash `workdir`（含 `~`/`/tmp` 与双根修复），`0.4.0` 删除 client slot/React wrapper 并把全部路径修复收敛到单一 Host 适配器（含文档预览嵌套候选）；License 为 `GPL-3.0-only`。
+- npm 包名：`@riverzh/dsh-gitbash`（DSH entry id 仍是 `dsh-gitbash`）；`0.1.0` 是内部实现基线，`0.2.0` 是首个公开发布版本，`0.2.1` 为审计修复版，`0.2.2` 修复 Windows 信号/`PWD` 与设置页浅深色，`0.2.3` 同步 DSH 0.2.2 契约，`0.2.4`/`0.2.5`/`0.2.6` 为三轮审计修复版，`0.2.7` 同步 DSH 0.2.2-rc.3 的错误语义与失败保真，`0.2.8` 为全库审计/回归/截图发布，`0.3.0` 同步 DSH 0.3.0-rc.4（global tools/guidance/React 19/Node 24.22.3/新错误语义/主题与 job exitCode），`0.3.1` 为全量代码/文档/截图审计发布（preset 工具面对账、热 schema、pending 重试、异步 workdir、fail-closed compat、semver/Node 兼容门禁与隐私截图清理），`0.3.2` 曾为 Assistant Markdown Windows shell 链接路径的 client-only 归一修复（`assistant-step` wrapper + `normalizeLinkPath`），`0.3.3` 把同一路径语法扩到 Host `ctx.fs`、`/api/file`、文件工具与 bash `workdir`（含 `~`/`/tmp` 与双根修复），`0.4.0` 删除 client slot/React wrapper 并把全部路径修复收敛到单一 Host 适配器（含文档预览嵌套候选），`0.4.1` 修复单字母相对目录被误当盘符别名、盘符根目录候选归一与 stat 错误吞掉；License 为 `GPL-3.0-only`。
 - `package.json`：
   - `"type":"module"`，`main: "lib/index.js"`，`exports: { ".": ..., "./client": ... }`。
   - `"dsh": { "bundle": { "platforms": ["win32"], "patch": "./cordis.patch.yml" }, "client": { "platform": "web" } }`。
