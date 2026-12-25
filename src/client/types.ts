@@ -14,14 +14,33 @@ export interface LocaleLike {
 
 export interface SlotRegisterOptionsLike {
   readonly name: string
-  readonly id: string
-  readonly order: number
+  readonly id?: string
+  readonly order?: number
+  readonly key?: string
+  readonly priority?: number
   readonly locale?: string
+  readonly inject?: (...args: never[]) => Record<string, unknown>
+  readonly store?: unknown
+}
+
+/** One entry read from the slot ledger for the renderer this plugin wraps. */
+export interface StoredSlotEntryLike {
+  readonly component?: unknown
+  readonly options?: {
+    readonly key?: string
+    readonly priority?: number
+  }
+  readonly locale?: string
+  readonly inject?: (...args: never[]) => Record<string, unknown>
+  readonly store?: unknown
+  /** Child-slot declarations owned by the original registration; copied onto a wrapper entry. */
+  children?: unknown
 }
 
 export interface SlotsServiceLike {
   inject(key: string, callback: () => unknown): unknown
   register(options: SlotRegisterOptionsLike, component: (props: unknown) => unknown): unknown
+  entries?(key: string): readonly StoredSlotEntryLike[] | undefined
 }
 
 /** Snapshot of a config form (DSH 0.3: typed status, no removed `mode` field). */

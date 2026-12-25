@@ -73,17 +73,23 @@ usage, the security model, settings, troubleshooting and development.
 - **Windows-specific correctness**: the `signalNumber << 8` exit encoding
   becomes `[killed by signal: SIGTERM]`, and inherited Windows `PWD` /
   `OLDPWD` are tombstoned so `pwd` stays POSIX.
+- **Windows shell paths in assistant links**: before DSH resolves an
+  assistant's Markdown image or file link, the Web client normalizes the
+  Windows shell spellings `/d/...`, `/cygdrive/d/...`, `D/...`, `D:\...`
+  and `<...>`-wrapped paths with spaces into drive-qualified paths. It wraps
+  the original Assistant Markdown delegate instead of redrawing Chat UI;
+  POSIX paths are unchanged and no assistant prompt convention is required.
 - **Native DSH display**: terminal cards, the Session panel, job cards and
   subagent cards are rendered by DSH
-  itself — the plugin registers a `bash` tool with `meta.cwd`, it does not draw
-  its own chat UI.
+  itself — the plugin registers a `bash` tool with `meta.cwd` and wraps only
+  the Assistant Markdown path delegate, it does not draw its own chat UI.
 - **A compact settings row** with automatic discovery, an instant profile
   selector, compatibility mode, one-line warning and folded diagnostics.
 - **Explicit security**: never silently widens permissions. `workspace-write`
   runs bash unconfined and labels the result with `[compat: ...]`, `read-only`
   refuses, and `strict` allows only `danger-full-access`. See
   [Security model](#security-model-read-this-first).
-- **Verified on DSH 0.3.0-rc.4, plugin 0.3.1**: 178 unit/integration tests
+- **Verified on DSH 0.3.0-rc.4, plugin 0.3.1**: 184 unit/integration tests
   (including real `ToolsService` restriction and dynamic-schema contracts, a
   real React 19 render, apply wiring and environment-scrub canaries),
   `selftest` 14 checks, and 13 deployed contract bundle groups. A fresh isolated
@@ -647,7 +653,7 @@ Earlier 0.2.x Git/MSYS2, approval, sandbox and UI evidence is historical.
 pnpm install
 pnpm build        # lib/index.js + lib/client.js
 pnpm check        # tsc --noEmit
-pnpm test         # node:test; 178 tests, including real Git/MSYS2 and real DSH ToolsService contracts
+pnpm test         # node:test; 184 tests, including real Git/MSYS2 and real DSH ToolsService contracts
 pnpm selftest     # pure-logic checks, no DSH needed (14 checks)
 pnpm compatcheck  # contract-string check; requires a Node satisfying engines.node
 ```
@@ -670,13 +676,18 @@ relative to the cwd. Directory checks are asynchronous and honor cancellation.
 ```text
 src/index.ts            host entry: apply, Config, routes, replacement
 src/shared/protocol.ts  host/client wire types and route constants
+src/shared/linkpath.ts  Windows shell path normalizer for assistant links
 src/host/               discovery, env, executor, jobs, rendering, tool, routes
-src/client/             settings row, store, API, locales
+src/client/             settings row, store, API, locales, assistant-link wrapper
 tests/                  unit + real integration tests
 scripts/                selftest, compatcheck
 docs/                   design, real-machine record, screenshots
 lib/                    built output committed for link: installs
 ```
+
+The Web client imports `@deepseek-ai/dsh-client-ui-primitives/client` as an
+external module (declared in `dsh.client.external`) to share DSH's
+`MarkdownDelegateProvider` React context; `build.mjs` must keep it external.
 
 `src/` and `lib/` must stay in sync; `dsh plugin add link:` loads `lib/`.
 `docs/` is indexed by [docs/README.md](docs/README.md); unregistered docs are

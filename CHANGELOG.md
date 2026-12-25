@@ -3,6 +3,24 @@
 All notable changes to this project are documented here. One version per
 entry; the Git history is the evidence.
 
+## Unreleased
+
+### Assistant Markdown path normalization (client)
+
+- **Git Bash / MSYS2 link spellings**: the Web client now normalizes
+  `/d/...`, `/cygdrive/d/...`, colon-less `D/...`, `D:\...` and
+  angle-wrapped spaced paths in assistant Markdown before DSH's existing
+  renderer resolves them. Images, file cards, hover previews, context menu
+  paths and file opens all receive the drive-qualified path; POSIX workspaces
+  are unchanged and no assistant prompt convention is needed.
+- The fix is a transparent wrapper around the original `assistant-step` node
+  renderer: it shadows the keyed slot, copies the original locale/inject/child
+  declarations, and supplies a nested Markdown delegate whose path operations
+  normalize first. It does not redraw Chat UI and reuses the external
+  `@deepseek-ai/dsh-client-ui-primitives/client` module so the React context is
+  shared; `dsh.client.inject` waits for ui-chat and `dsh.client.external`
+  declares the primitives import.
+
 ## 0.3.1 — 2026-12-18
 
 Full release-blocking audit of the DSH 0.3 sync before publication. `0.3.1`

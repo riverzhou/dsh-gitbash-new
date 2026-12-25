@@ -138,7 +138,8 @@ bash.execute ──► 校验参数 ──► resolve cwd（异步，可 abort�
 src/
 ├── index.ts                 # host 半区入口：apply、Config、设置读取、路由/替换装配
 ├── shared/
-│   └── protocol.ts          # host/client 共享的 wire 常量与类型（单一事实来源）
+│   ├── protocol.ts          # host/client 共享的 wire 常量与类型（单一事实来源）
+│   └── linkpath.ts          # Assistant Markdown 的 Windows shell 路径归一
 ├── host/
 │   ├── types.ts             # DSH 0.3.0-rc.4 契约的结构性窄化（不 import 官方包）
 │   ├── settings.ts          # Config（schemastery、volatile）+ 解析/校验
@@ -155,6 +156,8 @@ src/
 │   └── diag.ts              # %TEMP%\dsh-gitbash.log（单行、去换行）
 └── client/
     ├── index.ts             # 注册 settings.general.item（configForms.whileServed）
+    ├── chat-links.tsx       # shadow assistant-step，包原 Markdown delegate 做路径归一
+    ├── primitives.d.ts      # external MarkdownDelegateProvider 的结构性类型声明
     ├── row.tsx              # 设置行 UI（可访问性/主题/窄宽度）
     ├── store.ts             # configForms + /api 状态（请求时序/错误归属）
     ├── api.ts               # 同源 fetch（ok/形状/空 body/超时）
@@ -489,6 +492,36 @@ interface BashProfile {
 - 结果文本使用短标记 `[compat: bash runs outside the DSH file sandbox (session mode …)]`；
   工具描述明确它是**部署提示，不是命令 stderr**。
 
+### 6.2.1 Assistant Markdown 链接路径归一（client-only）
+
+DSH Web 的 Assistant Markdown 在解析本地图片/文件链接时，会把 authored destination
+交给 `fileMediaUrl` / `resolveWorkspacePath`（官方 `dsh-util-workspace-path`）。旧
+版本对 Windows 的 `/d/...`、无冒号 `D/...` 等 shell 写法不能得到正确 Host 路径：
+`D/...` 会被当相对路径拼出双根，`/d/...` 在 Windows Host 上被当当前盘根。
+
+插件在渲染边界修，不改 DSH 文件：
+
+- `src/shared/linkpath.ts` 的 `normalizeLinkPath(path, { cwd, windows })` 是单一入口：
+  归一 `/d/...`、`/cygdrive/d/...`、无冒号且同盘符或大写盘符的 `D/...`、`D:\...`
+  与尖括号包裹；`cwd` 为 POSIX 时原样返回。client 插件只在 win32 加载。
+- `src/client/chat-links.tsx` 通过公开 `ctx.slots.inject('conversation.chat.node')`
+  注册 priority **-1** 的 `assistant-step` shadow entry。它从 `slots.entries` 找原
+  entry，复制原 `locale`/`inject`/`store`，并在 register 后把原 `children` 赋给
+  shadow entry（children 由原 entry 声明，shadow entry 不能再声明一次；否则
+  `renderSlot` 不会绑定）。`findOriginal` 动态找原组件；首轮 slot 声明时若原 entry
+  尚未出现，用最多 20 次 microtask 重试。`slots.entries` 不存在（旧 host）时 no-op。
+- wrapper 嵌一层 `MarkdownDelegateProvider`（来自 external 的
+  `@deepseek-ai/dsh-client-ui-primitives/client`，同一 React context，不打包副本），
+  归一 delegate 的 `fileImages.resolve/resourceAddress`、`openFile`、
+  `getTriggerProps.path`，以及 node props 的 `resolveFilePath`/`openFile`；原
+  `AssistantNodeView` 完全复用，不重画聊天 UI。`dsh.client.inject` 列
+  `@deepseek-ai/dsh-client-ui-chat`，`dsh.client.external` 列 primitives/client；
+  `build.mjs` 同样 external。
+- 回归：`tests/linkpath.test.mjs` 覆盖各写法 × 有无空格 × workspace 内/外；
+  `tests/client-chat-links.test.mjs` 用真实 React 19 SSR 验证 delegate、trigger、
+  node props 和 slot 元数据复制。2026-12-26 的 DSH 0.3.0-rc.4 源码侧另有等价核心
+  resolver 修复 `c074fbdb4f`（插件不依赖它；它是未来版本的长期正确性兜底）。
+
 ### 6.3 诊断
 
 - host 文件日志：`os.tmpdir()/dsh-gitbash.log`，一行一条（启动、发现、替换、路由、执行失败）。
@@ -579,7 +612,7 @@ interface BashProfile {
 - npm 包名：`@riverzh/dsh-gitbash`（DSH entry id 仍是 `dsh-gitbash`）；`0.1.0` 是内部实现基线，`0.2.0` 是首个公开发布版本，`0.2.1` 为审计修复版，`0.2.2` 修复 Windows 信号/`PWD` 与设置页浅深色，`0.2.3` 同步 DSH 0.2.2 契约，`0.2.4`/`0.2.5`/`0.2.6` 为三轮审计修复版，`0.2.7` 同步 DSH 0.2.2-rc.3 的错误语义与失败保真，`0.2.8` 为全库审计/回归/截图发布，`0.3.0` 同步 DSH 0.3.0-rc.4（global tools/guidance/React 19/Node 24.22.3/新错误语义/主题与 job exitCode），`0.3.1` 为全量代码/文档/截图审计发布（preset 工具面对账、热 schema、pending 重试、异步 workdir、fail-closed compat、semver/Node 兼容门禁与隐私截图清理）；License 为 `GPL-3.0-only`。
 - `package.json`：
   - `"type":"module"`，`main: "lib/index.js"`，`exports: { ".": ..., "./client": ... }`。
-  - `"dsh": { "bundle": { "platforms": ["win32"], "patch": "./cordis.patch.yml" }, "client": { "platform": "web" } }`。
+  - `"dsh": { "bundle": { "platforms": ["win32"], "patch": "./cordis.patch.yml" }, "client": { "platform": "web", "inject": ["@deepseek-ai/dsh-client-ui-chat"], "external": ["@deepseek-ai/dsh-client-ui-primitives/client"] } }`。
   - `"engines": { "node": "^24.22.3 || >=26.13.1", "dsh": "^0.3.0-rc.4" }`（下界与当前 DSH 精确一致；0.3.x 上界由 caret 约束）。
   - 依赖：`@deepseek-ai/schemastery`（`~3.20.1`，与 DSH 0.3.0-rc.4 的 runtime 一致）；dev：esbuild/typescript/@types/react 19、react 19、react-dom 19、`semver ^7.8.6`（compatcheck 解析标准范围），以及用于真实契约测试的官方 `dsh-tools`/`dsh-system-prompt`/`dsh-tool-registry-native`/`dsh-scope`/`cordis`（仅测试，不进入运行时依赖）。
 - `cordis.patch.yml`：

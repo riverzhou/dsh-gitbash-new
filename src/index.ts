@@ -146,3 +146,4 @@ export { approveEscalation, escalationDisplayReason, ESCALATION_TARGETS, WIDER_M
 export { registerGlobalBash, registerReplacement, replaceTerminalTool, probeCapability, PWSH_TOOL_NAME } from './host/replace.ts'
 export { registerRoutes } from './host/routes.ts'
 export { diag, diagFile } from './host/diag.ts'
+export { normalizeLinkPath } from './shared/linkpath.ts'

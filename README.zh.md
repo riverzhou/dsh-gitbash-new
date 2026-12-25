@@ -63,14 +63,19 @@
 - **Windows 专有的正确性**：`signalNumber << 8` 的退出编码会归一化为
   `[killed by signal: SIGTERM]`；继承来的 Windows `PWD` / `OLDPWD` 用 tombstone
   删除，`pwd` 保持 POSIX。
+- **Assistant 链接里的 Windows shell 路径**：DSH 解析助手 Markdown 图片/文件链接前，
+  Web 客户端先把 `/d/...`、`/cygdrive/d/...`、`D/...`、`D:\...` 与 `<...>`
+  包裹的含空格写法归一为盘符路径。它只包住原 Assistant Markdown delegate，
+  不重画 Chat UI；POSIX 路径不变，也不需要助手提示词约定。
 - **DSH 原生显示**：终端卡片、Session 面板、job 卡片和子智能体卡片都由 DSH
-  渲染。插件只注册 `bash` 工具并给出 `meta.cwd`，不自绘聊天 UI。
+  渲染。插件只注册 `bash` 工具并给出 `meta.cwd`，只包一层 Assistant Markdown
+  路径 delegate，不自绘聊天 UI。
 - **紧凑设置页**：自动发现、即时 profile 选择、兼容模式、一行安全提示，
   路径/测试/环境/诊断折叠在“高级与诊断”。
 - **显式安全**：绝不静默放宽权限——`workspace-write` 下以完全访问运行并在结果里
   标注 `[compat: ...]`，`read-only` 拒绝，`strict` 只允许 `danger-full-access`。
   详见[安全边界](#安全边界先读)。
-- **已在 DSH 0.3.0-rc.4 / 插件 0.3.1 验证**：178 个单元/集成用例（含真实
+- **已在 DSH 0.3.0-rc.4 / 插件 0.3.1 验证**：184 个单元/集成用例（含真实
   `ToolsService` 限制与动态 schema 契约、真实 React 19 渲染、apply 装配与
   环境凭据 scrub canary）、`selftest` 14 项、13 组部署契约 bundle。全新隔离
   DSH 0.3.0-rc.4 profile 加载本插件后真实执行了 Git Bash（`MINGW64`）、退出码 3 的
@@ -567,7 +572,7 @@ Git/MSYS2、审批、沙箱与 UI 证据作为历史保留。
 pnpm install
 pnpm build        # lib/index.js + lib/client.js
 pnpm check        # tsc --noEmit
-pnpm test         # node:test；178 个用例，含真实 Git/MSYS2 与真实 DSH ToolsService 契约
+pnpm test         # node:test；184 个用例，含真实 Git/MSYS2 与真实 DSH ToolsService 契约
 pnpm selftest     # 纯逻辑自测，不需要 DSH（14 项）
 pnpm compatcheck  # 契约字符串核对；需使用满足 engines.node 的 Node
 ```
@@ -587,13 +592,18 @@ pnpm compatcheck  # 契约字符串核对；需使用满足 engines.node 的 Nod
 ```text
 src/index.ts            host 入口：apply、Config、路由、替换
 src/shared/protocol.ts  host/client 共用 wire 类型
+src/shared/linkpath.ts  Assistant 链接的 Windows shell 路径归一
 src/host/               发现、环境、执行器、jobs、渲染、工具、路由
-src/client/             设置行、store、API、locales
+src/client/             设置行、store、API、locales、Assistant 链接 wrapper
 tests/                  单元 + 真实集成测试
 scripts/                selftest、compatcheck
 docs/                   设计、真机记录、截图
 lib/                    构建产物，供 link: 安装
 ```
+
+Web client 以 external 方式 require `@deepseek-ai/dsh-client-ui-primitives/client`
+（在 `dsh.client.external` 声明），共享 DSH 的 `MarkdownDelegateProvider` React
+context；`build.mjs` 必须保持 external。
 
 `src/` 与 `lib/` 必须同步；`link:` 安装实际加载 `lib/`。`docs/` 的唯一索引是
 [docs/README.md](docs/README.md)，未登记的文档视为不存在。

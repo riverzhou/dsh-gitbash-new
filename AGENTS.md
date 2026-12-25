@@ -16,7 +16,7 @@
 | 源码 / 技术栈 | TypeScript（host ESM + client bundle）+ esbuild；`lib/` 已构建并入库 |
 | 项目定位 | ✅ **已确定并实现**（见 §1；设计见 `docs/DESIGN.md`） |
 | 版本 / 许可 | `0.3.1` / `GPL-3.0-only` |
-| 验证 | `pnpm test` 178/178（含真实 DSH ToolsService 限制/动态 schema 契约、React 19 渲染、apply 装配、环境凭据 scrub）；`pnpm selftest` 14/14；用 DSH Node 跑 `compatcheck --require` 通过（运行时 `0.3.0-rc.4`，range `^0.3.0-rc.4`，13 组部署产物 + manifest/Node/schemastery 核对）；系统 Node v24.21.0 被 `engines.node` 正确拒绝。0.3.1 隔离真机：standard 31 工具（bash 在、pwsh 不在）、Chat 无终端/无 guidance、真实 Git Bash（MINGW64、exit 3）/compat、后台 job `exitCode:3`、guidance；6 张中文/English×light/dark/advanced 真实 Chromium 设置截图；模型 assistant 文本本轮未重试（0.3.0 provider 402）；历史证据见 `docs/SMOKE.md` |
+| 验证 | `pnpm test` 184/184（含真实 DSH ToolsService 限制/动态 schema 契约、React 19 渲染、apply 装配、环境凭据 scrub、Assistant Markdown 路径归一 wrapper）；`pnpm selftest` 14/14；用 DSH Node 跑 `compatcheck --require` 通过（运行时 `0.3.0-rc.4`，range `^0.3.0-rc.4`，13 组部署产物 + manifest/Node/schemastery 核对）；系统 Node v24.21.0 被 `engines.node` 正确拒绝。0.3.1 隔离真机：standard 31 工具（bash 在、pwsh 不在）、Chat 无终端/无 guidance、真实 Git Bash（MINGW64、exit 3）/compat、后台 job `exitCode:3`、guidance；6 张中文/English×light/dark/advanced 真实 Chromium 设置截图；模型 assistant 文本本轮未重试（0.3.0 provider 402）；历史证据见 `docs/SMOKE.md` |
 | 平台 | Windows 10（19045）/ Git for Windows 2.56（bash 5.3.15）/ MSYS2 5.3.20（UCRT64） |
 | 运行时 | 系统 Node v24.21.0（低于新 DSH 下限，仅 pnpm 包装）；DSH 自带运行时 Node v24.22.3；DSH 桌面运行时 `0.3.0-rc.4` |
 | 已知硬约束 | Git Bash/MSYS2 无法在 DSH Windows ACL 沙箱内启动；兼容模式策略见 §1 与 README |
@@ -45,7 +45,7 @@
 | 一句话目标 | 在 Windows 上给 DSH 一个**完整可用的 bash 终端环境**：用 **Git for Windows 或 MSYS2**（可选）取代默认 pwsh，同时保留 DSH 官方终端工具的全部行为（cwd / 后台任务 / 超时转后台 / 沙箱与提权 / 终端卡片 / PTC）。 |
 | 交付物 | 一个可安装的 DSH 双面插件：host 半区（Git/MSYS2 profile 发现与校验、bash 工具、沙箱兼容、设置路由）+ client 半区（设置页、自动发现、MSYS2 环境选择、状态与诊断）；配套测试、中英 README、CHANGELOG、设计/冒烟文档。 |
 | 明确不做的事 | 不改 DSH 源码/安装文件；不自动选 WSL 的 bash；不引入自定义 preset；不接管 `ctx.shell`（pwsh 保留）；Linux/macOS 上不注册任何行为。 |
-| 技术栈 | TypeScript（host ESM + client bundle）、esbuild、React 19 页面种子、官方 `ctx` 服务契约（结构性窄化，不 import 官方包）；Node `^24.22.3 || >=26.13.1`。 |
+| 技术栈 | TypeScript（host ESM + client bundle）、esbuild、React 19 页面种子、官方 `ctx` 服务契约（host 结构性窄化，不 import 官方包）；client 通过公开 slots 服务并 external 复用 `@deepseek-ai/dsh-client-ui-primitives/client` 的 Markdown delegate；Node `^24.22.3 || >=26.13.1`。 |
 | 最低 DSH | **0.3.0-rc.4**，声明为 `^0.3.0-rc.4`（以 0.3.0-rc.4 的源码与桌面运行时为基线；用特性探测读取服务）。 |
 | 「怎么算做完」 | ① 新会话的模型工具目录里**只有 `bash`、没有 `pwsh`**，且 bash 命令能真实执行（真机已验证）；② **安全决策如实落地**：`workspace-write` 下 bash 以完全访问运行并在结果/设置页显式标注，`read-only` 拒绝，文件工具仍受官方沙箱（真机已验证 workspace-write；read-only/strict 由单元测试覆盖）；③ `workdir` / 后台任务 / 超时转后台 / 沙箱提权 / 终端卡片与官方 tool-bash 逐项对齐（单测 + 真机 tool call/meta.cwd）；④ 设置页能自动发现、校验、持久化 **Git 与 MSYS2** profile；⑤ 单元/集成测试与真机冒烟全绿；⑥ 安装/卸载/升级路径有文档。 |
 
@@ -95,6 +95,7 @@ dsh-gitbash-new/
 ├── src/
 │   ├── index.ts           # host 入口：apply / Config / 路由 / 替换 / 纯逻辑导出
 │   ├── shared/protocol.ts # host/client 共用 wire 常量与类型
+│   ├── shared/linkpath.ts # Assistant Markdown 的 Windows shell 路径归一（单一入口）
 │   ├── host/
 │   │   ├── types.ts       # DSH 0.3.0-rc.4 契约的结构性窄化（不 import 官方包）
 │   │   ├── settings.ts    # schemastery Config（volatile）
@@ -111,6 +112,8 @@ dsh-gitbash-new/
 │   │   └── diag.ts        # %TEMP%\dsh-gitbash.log
 │   └── client/
 │       ├── index.ts       # settings.general.item 注册 + configForms.whileServed
+│       ├── chat-links.tsx # shadow assistant-step，包原 Markdown delegate 做路径归一
+│       ├── primitives.d.ts# external MarkdownDelegateProvider 的结构性类型声明
 │       ├── row.tsx        # 设置行 UI
 │       ├── store.ts       # config form + /api 状态
 │       ├── api.ts         # 同源 fetch
@@ -118,7 +121,7 @@ dsh-gitbash-new/
 │       └── types.ts       # 客户端契约窄化
 ├── tests/
 │   ├── helpers/           # fake / real subprocess
-│   └── *.test.mjs         # 178 个 node:test 用例（含真实 Git/MSYS2、官方 ToolsService 契约、React 19、apply 装配）
+│   └── *.test.mjs         # 184 个 node:test 用例（含真实 Git/MSYS2、官方 ToolsService 契约、React 19、apply 装配、链接路径 wrapper）
 ├── scripts/
 │   ├── selftest.mjs       # 纯逻辑自测
 │   └── compatcheck.mjs    # 对 app.asar 里的官方产物做契约字符串核对；semver/当前 Node 门禁
@@ -217,7 +220,10 @@ dsh-gitbash-new/
 9. **设置**：entry Config + `.volatile()`；namespace = entry id `dsh-gitbash`；
    `configForms.get(entryId)`；不要读 0.2.1 起已删除的 `snapshot.mode`。
 10. **JS/TS**：host 是 Node ESM（target node24）、client 是经典 CJS 工厂；client 只允许
-    require react / react/jsx-runtime 等页面种子模块；client 入口必须声明
+    require react / react/jsx-runtime 等页面种子模块，以及 package.json
+    `dsh.client.external` 声明的官方共享 client 模块（当前仅
+    `@deepseek-ai/dsh-client-ui-primitives/client`，`build.mjs` 必须同样 external，
+    不可打包副本，否则 React context 不是同一个）；client 入口必须声明
     `inject: ['slots','locale','configForms']`。React 19 是当前页面种子：dev 依赖
     `react`/`react-dom` `^19.3.1`、`@types/react` `~19.3.2`、`@types/react-dom`
     `~19.3.0`；启动测试必须用真实 React 19/JSX runtime（`tests/client-react19.test.mjs`）。
@@ -416,8 +422,10 @@ dsh-gitbash-new/
     必须另设路由/安全设计，不能只加一个 host 字段。
 43. **0.3.0 client 打包与 API**：`dsh.client.platform` 仍为 `web`；classic CJS factory
     仍是合法格式，React 19/JSX runtime 必须 external（不能打包副本）；`dsh.client.inject`
-    仍可省略，但 Cordis 的 entry `inject` 已包含 `configForms`。`dsh.client.inject`
-    与代码 `export const inject` 是两回事。`compatcheck` 的主题 token 检查使用
+    现必须列 `@deepseek-ai/dsh-client-ui-chat`（加载顺序/热重载依赖），并与
+    `dsh.client.external` 的 `@deepseek-ai/dsh-client-ui-primitives/client` 分开；
+    Cordis 的 entry `inject` 仍包含 `configForms`。`dsh.client.inject` 与代码
+    `export const inject` 是两回事。`compatcheck` 的主题 token 检查使用
     当前可公开列出的 `--dsw-alias-label-primary` 等 5 个 token。
 
 44. **0.3.1 审计补充（发布门禁）**：
@@ -449,3 +457,19 @@ dsh-gitbash-new/
       六张无账号信息的 824×800 弹层图；旧图（含 PII/过时 UI）不得重新加入当前树/包。
       注意旧提交、旧 tags 与已发布的 0.2.x npm 包仍含历史图；本次未重写 Git 历史、
       未 force-push、未 unpublish。文档只能声称“从当前树与 0.3.1 包移除”。
+
+45. **Assistant 链接路径归一（client-only，DSH 0.3.0-rc.4）**：`normalizeLinkPath`
+    在 `src/shared/linkpath.ts` 是 host/client 单一入口，归一 `/d/...`、`/cygdrive/d/...`、
+    无冒号且同盘符或大写盘符的 `D/...`、`D:\...` 与含空格 `<...>` 包裹；POSIX cwd 不变。
+    client 通过 `slots.inject('conversation.chat.node')` 以 priority -1 注册
+    `assistant-step` shadow entry，包住原 `AssistantNodeView`（从 `slots.entries` 找
+    原 entry），复制原 `locale`/`inject`/`store` 并在 register 后补齐 `children`
+    （shadow entry 不能重声明已声明的 children，否则 `renderSlot` 缺失）。wrapper
+    嵌一层 `MarkdownDelegateProvider`，归一 `fileImages.resolve/resourceAddress`、
+    `openFile`、`getTriggerProps.path` 与 node props 的 `resolveFilePath/openFile`；
+    原组件不重写。`dsh.client.inject` 含 ui-chat、`dsh.client.external` 含
+    `@deepseek-ai/dsh-client-ui-primitives/client` 且 build external。原 entry 尚未
+    注册时用 microtask 重试（最多 20 次）；slot 未声明/无法读取 entries 的旧 host
+    自动 no-op，不阻断设置行。测试：`tests/linkpath.test.mjs`（各写法 × 有无空格 ×
+    workspace 内/外）与 `tests/client-chat-links.test.mjs`（真实 React 19 渲染，
+    delegate/trigger/node props 与 slot 元数据复制）。
