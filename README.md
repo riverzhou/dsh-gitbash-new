@@ -11,7 +11,7 @@ escalation, terminal cards, PTC and `meta.cwd`.
 This is the complete user manual and reference. It covers installation, daily
 usage, the security model, settings, troubleshooting and development.
 
-> **DSH 0.3.0-rc.4 baseline (`^0.3.0-rc.4`), plugin 0.4.1.** Windows 10/11 only.
+> **DSH 0.3.0-rc.4 baseline (`^0.3.0-rc.4`), plugin 0.4.2.** Windows 10/11 only.
 > The plugin registers one plugin-scope `bash` tool with tool-owned guidance and
 > reconciles each agent's visible tool surface: terminal presets hide `pwsh`;
 > presets without a terminal explicitly deny the inherited `bash`. Preset
@@ -92,7 +92,7 @@ usage, the security model, settings, troubleshooting and development.
   runs bash unconfined and labels the result with `[compat: ...]`, `read-only`
   refuses, and `strict` allows only `danger-full-access`. See
   [Security model](#security-model-read-this-first).
-- **Verified on DSH 0.3.0-rc.4, plugin 0.4.1**: 188 unit/integration tests
+- **Verified on DSH 0.3.0-rc.4, plugin 0.4.2**: 189 unit/integration tests
   (including real `ToolsService` restriction and dynamic-schema contracts, a
   real React 19 render, apply wiring and environment-scrub canaries),
   `selftest` 14 checks, and 13 deployed contract bundle groups. A fresh isolated
@@ -153,7 +153,7 @@ Reopen DSH, then hard-refresh the Web UI (`Ctrl+Shift+R`).
 ### From npm (published)
 
 ```bat
-%DSH_CLI% plugin --profile desktop add @riverzh/dsh-gitbash@0.4.1
+%DSH_CLI% plugin --profile desktop add @riverzh/dsh-gitbash@0.4.2
 ```
 
 Use `@riverzh/dsh-gitbash@latest` for the newest release.
@@ -656,7 +656,7 @@ Earlier 0.2.x Git/MSYS2, approval, sandbox and UI evidence is historical.
 pnpm install
 pnpm build        # lib/index.js + lib/client.js
 pnpm check        # tsc --noEmit
-pnpm test         # node:test; 188 tests, including real Git/MSYS2 and real DSH ToolsService contracts
+pnpm test         # node:test; 189 tests, including real Git/MSYS2 and real DSH ToolsService contracts
 pnpm selftest     # pure-logic checks, no DSH needed (14 checks)
 pnpm compatcheck  # contract-string check; requires a Node satisfying engines.node
 ```

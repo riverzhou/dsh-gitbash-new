@@ -3,6 +3,18 @@
 All notable changes to this project are documented here. One version per
 entry; the Git history is the evidence.
 
+## 0.4.2 — 2026-12-26
+
+### Complete literal priority for new files in single-letter directories
+
+- 0.4.1 checked whether the literal file existed; creating a *new* file such
+  as `A/new.txt` inside an existing workspace `A` directory could still be
+  redirected to the `A:` drive. The adapter now checks the literal parent
+  directory and keeps the workspace-relative path for new files too
+  (`resolve` and `lstat` both follow the same decision).
+- Tests cover both existing and yet-to-be-created files in a literal
+  single-letter directory; total 189.
+
 ## 0.4.1 — 2026-12-26
 
 ### Path-adapter edge correctness from review

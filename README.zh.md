@@ -8,7 +8,7 @@
 
 本文是完整使用手册：安装、日常用法、安全边界、设置、排障与开发。
 
-> **基线 DSH：0.3.0-rc.4（`^0.3.0-rc.4`），插件 0.4.1。** 仅 Windows 10/11。插件在
+> **基线 DSH：0.3.0-rc.4（`^0.3.0-rc.4`），插件 0.4.2。** 仅 Windows 10/11。插件在
 > 插件作用域注册一个带工具自有 guidance 的 `bash`，并对每个 agent 的实际可见工具面
 > 对账：有终端的 preset 隐藏 `pwsh`，没有终端的 preset 显式拒绝继承来的 `bash`。
 > preset 切换、设置更改和 pending agent 会自动重新同步。
@@ -77,7 +77,7 @@
 - **显式安全**：绝不静默放宽权限——`workspace-write` 下以完全访问运行并在结果里
   标注 `[compat: ...]`，`read-only` 拒绝，`strict` 只允许 `danger-full-access`。
   详见[安全边界](#安全边界先读)。
-- **已在 DSH 0.3.0-rc.4 / 插件 0.4.1 验证**：188 个单元/集成用例（含真实
+- **已在 DSH 0.3.0-rc.4 / 插件 0.4.2 验证**：189 个单元/集成用例（含真实
   `ToolsService` 限制与动态 schema 契约、真实 React 19 渲染、apply 装配与
   环境凭据 scrub canary）、`selftest` 14 项、13 组部署契约 bundle。全新隔离
   DSH 0.3.0-rc.4 profile 加载本插件后真实执行了 Git Bash（`MINGW64`）、退出码 3 的
@@ -137,7 +137,7 @@ set "DSH_CLI=%LOCALAPPDATA%\Programs\DeepSeek Harness\resources\runtime\cli\bin\
 ### 从 npm 安装（已发布）
 
 ```bat
-%DSH_CLI% plugin --profile desktop add @riverzh/dsh-gitbash@0.4.1
+%DSH_CLI% plugin --profile desktop add @riverzh/dsh-gitbash@0.4.2
 ```
 
 最新版可用 `@riverzh/dsh-gitbash@latest`。
@@ -574,7 +574,7 @@ Git/MSYS2、审批、沙箱与 UI 证据作为历史保留。
 pnpm install
 pnpm build        # lib/index.js + lib/client.js
 pnpm check        # tsc --noEmit
-pnpm test         # node:test；188 个用例，含真实 Git/MSYS2 与真实 DSH ToolsService 契约
+pnpm test         # node:test；189 个用例，含真实 Git/MSYS2 与真实 DSH ToolsService 契约
 pnpm selftest     # 纯逻辑自测，不需要 DSH（14 项）
 pnpm compatcheck  # 契约字符串核对；需使用满足 engines.node 的 Node
 ```

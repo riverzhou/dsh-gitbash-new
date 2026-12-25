@@ -20,7 +20,16 @@ function fromCwd(path, opts) {
 }
 
 function makeFakeFileSystem(files) {
-  const existing = new Set(files.map(key))
+  const existing = new Set()
+  for (const file of files) {
+    let path = key(file)
+    while (path.length > 0) {
+      existing.add(path)
+      const separator = path.lastIndexOf('/')
+      if (separator <= 2) break
+      path = path.slice(0, separator)
+    }
+  }
   const originals = {}
   const fs = {
     originals,
@@ -135,6 +144,21 @@ test('a relative single-letter directory wins over a bare-drive alias', async ()
     // With no literal path, the same spelling still resolves to the drive alias.
     const alias = await fs.resolve('D/GitHub/GT7PS5UE5/refs/a b.png', { cwd: CWD })
     assert.equal(alias.displayPath, CANONICAL)
+  } finally {
+    dispose()
+  }
+})
+
+test('creating a new file inside an existing relative single-letter directory stays literal', async () => {
+  const literalDir = 'D:/GitHub/GT7PS5UE5/A'
+  const lookalikeDriveFile = 'A:/new.txt'
+  const fs = makeFakeFileSystem([literalDir, lookalikeDriveFile])
+  const ctx = makeContext(fs)
+  const dispose = installFsPathCompat(ctx)
+  try {
+    const target = await fs.resolve('A/new.txt', { cwd: CWD })
+    assert.equal(key(target.displayPath), key(`${literalDir}/new.txt`))
+    assert.equal(await fs.lstat('A/new.txt', { cwd: CWD }), undefined)
   } finally {
     dispose()
   }

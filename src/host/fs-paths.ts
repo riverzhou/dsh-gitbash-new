@@ -12,6 +12,7 @@ import { diag } from './diag.ts'
 import { posixToWindows } from './env.ts'
 import { normalizeLinkPath } from '../shared/linkpath.ts'
 import type { HostContextLike } from './types.ts'
+import { dirname as dirnamePath, resolve as resolvePath } from 'node:path'
 
 /** The path-taking methods of DSH's FileSystem service this layer needs. */
 export interface FileSystemPathsLike {
@@ -158,25 +159,30 @@ export function installFsPathCompat(ctx: HostContextLike): () => void {
       return workspaceAliasCandidates(path, collectRoots(cwd))
     }
 
+    const relativeLiteralParentExists = async (path: string, cwd: string, signal: AbortSignal | undefined): Promise<boolean> => {
+      const parent = resolvePath(cwd, dirnamePath(path))
+      const parentTarget = await originalResolve.call(raw, parent, signal === undefined ? undefined : { signal })
+      return await exists(parentTarget, signal)
+    }
+
     const wrappedResolve: FileSystemPathsLike['resolve'] = async (path, opts) => {
       const cwd = typeof opts?.cwd === 'string' ? opts.cwd : undefined
       rememberRoot(cwd)
       const normalized = normalizeFsPath(path, cwd)
       // Bare drive-letter relative paths are ambiguous. If the literal
-      // workspace-relative path exists, it must keep winning over an alias to
-      // another drive (e.g. a real `A/file.txt` directory beside this file).
+      // workspace-relative parent exists, it must keep winning over an alias to
+      // another drive (e.g. a real `A` directory beside this file, including
+      // when the target file inside it is about to be created).
       if (cwd !== undefined && normalized !== path && isRelativeDriveAlias(path)) {
-        const literalTarget = await originalResolve.call(raw, path, opts)
-        let literalExists = true
+        let parentExists = true
         try {
-          literalExists = await exists(literalTarget, opts?.signal)
+          parentExists = await relativeLiteralParentExists(path, cwd, opts?.signal)
         } catch (error) {
           if (opts?.signal?.aborted === true) throw error
           // A permission or metadata error is not evidence that the literal
-          // path is absent; preserve the literal target and let the caller
-          // surface the original error.
+          // parent is absent; preserve literal semantics.
         }
-        if (literalExists) return literalTarget
+        if (parentExists) return originalResolve.call(raw, path, opts)
       }
       const candidates = candidatesFor(normalized, cwd)
       if (candidates.length === 0) return originalResolve.call(raw, normalized, opts)
@@ -205,8 +211,13 @@ export function installFsPathCompat(ctx: HostContextLike): () => void {
       rememberRoot(cwd)
       const normalized = normalizeFsPath(path, cwd)
       if (cwd !== undefined && normalized !== path && isRelativeDriveAlias(path)) {
-        const literal = await originalLstat.call(raw, path, opts, signal)
-        if (literal !== undefined) return literal
+        let parentExists = true
+        try {
+          parentExists = await relativeLiteralParentExists(path, cwd, signal)
+        } catch (error) {
+          if (signal?.aborted === true) throw error
+        }
+        if (parentExists) return originalLstat.call(raw, path, opts, signal)
       }
       const result = await originalLstat.call(raw, normalized, opts, signal)
       if (result !== undefined) return result
