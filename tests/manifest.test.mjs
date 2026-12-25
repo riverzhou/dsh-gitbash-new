@@ -30,8 +30,6 @@ test('bundle patch keeps the second platform gate', () => {
 
 test('web client half and npm entry points are declared', () => {
   assert.equal(manifest.dsh.client.platform, 'web')
-  assert.deepEqual(manifest.dsh.client.inject, ['@deepseek-ai/dsh-client-ui-chat'])
-  assert.deepEqual(manifest.dsh.client.external, ['@deepseek-ai/dsh-client-ui-primitives/client'])
   assert.equal(manifest.main, 'lib/index.js')
   assert.equal(manifest.exports['.'], './lib/index.js')
   assert.equal(manifest.exports['./client'], './lib/client.js')
@@ -43,7 +41,7 @@ test('web client half and npm entry points are declared', () => {
 
 test('release identity and shipped files are pinned', () => {
   assert.equal(manifest.name, '@riverzh/dsh-gitbash')
-  assert.equal(manifest.version, '0.3.3')
+  assert.equal(manifest.version, '0.4.0')
   assert.equal(manifest.license, 'GPL-3.0-only')
   assert.equal(manifest.publishConfig?.access, 'public')
   for (const required of [

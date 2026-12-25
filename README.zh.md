@@ -8,7 +8,7 @@
 
 本文是完整使用手册：安装、日常用法、安全边界、设置、排障与开发。
 
-> **基线 DSH：0.3.0-rc.4（`^0.3.0-rc.4`），插件 0.3.3。** 仅 Windows 10/11。插件在
+> **基线 DSH：0.3.0-rc.4（`^0.3.0-rc.4`），插件 0.4.0。** 仅 Windows 10/11。插件在
 > 插件作用域注册一个带工具自有 guidance 的 `bash`，并对每个 agent 的实际可见工具面
 > 对账：有终端的 preset 隐藏 `pwsh`，没有终端的 preset 显式拒绝继承来的 `bash`。
 > preset 切换、设置更改和 pending agent 会自动重新同步。
@@ -66,18 +66,18 @@
 - **到处都能用的 Windows shell 路径**：`/d/...`、`/cygdrive/d/...`、`D/...`、
   `D:\...` 与 `<...>` 包裹的含空格写法，现在在 Assistant Markdown（图片/文件卡/
   悬停预览/右键菜单）、bash `workdir`、DSH 文件与 workspace-file API、`/api/file`
-  以及覆盖旧聊天界面与文件工具的 Host 兼容层中都指向同一文件。客户端 wrapper
-  复用原 Assistant Markdown delegate，Host 层包住原始 `ctx.fs` 路径方法，
-  都不重画 Chat UI；POSIX 路径不变，也不需要助手提示词约定。
+  以及覆盖旧聊天界面与文件工具的 Host 兼容层中都指向同一文件。单一 Host
+  文件系统适配器包住原始 `ctx.fs` 路径方法；不再需要客户端 UI slot wrapper，
+  原渲染器与 React 树保持不变。POSIX 路径不变，也不需要助手提示词约定。
 - **DSH 原生显示**：终端卡片、Session 面板、job 卡片和子智能体卡片都由 DSH
-  渲染。插件只注册 `bash` 工具并给出 `meta.cwd`，只包一层 Assistant Markdown
-  路径 delegate，不自绘聊天 UI。
+  渲染。插件只注册 `bash` 工具并给出 `meta.cwd`，并只有一个 Host 文件系统路径
+  适配器，不自绘聊天 UI。
 - **紧凑设置页**：自动发现、即时 profile 选择、兼容模式、一行安全提示，
   路径/测试/环境/诊断折叠在“高级与诊断”。
 - **显式安全**：绝不静默放宽权限——`workspace-write` 下以完全访问运行并在结果里
   标注 `[compat: ...]`，`read-only` 拒绝，`strict` 只允许 `danger-full-access`。
   详见[安全边界](#安全边界先读)。
-- **已在 DSH 0.3.0-rc.4 / 插件 0.3.3 验证**：190 个单元/集成用例（含真实
+- **已在 DSH 0.3.0-rc.4 / 插件 0.4.0 验证**：187 个单元/集成用例（含真实
   `ToolsService` 限制与动态 schema 契约、真实 React 19 渲染、apply 装配与
   环境凭据 scrub canary）、`selftest` 14 项、13 组部署契约 bundle。全新隔离
   DSH 0.3.0-rc.4 profile 加载本插件后真实执行了 Git Bash（`MINGW64`）、退出码 3 的
@@ -137,7 +137,7 @@ set "DSH_CLI=%LOCALAPPDATA%\Programs\DeepSeek Harness\resources\runtime\cli\bin\
 ### 从 npm 安装（已发布）
 
 ```bat
-%DSH_CLI% plugin --profile desktop add @riverzh/dsh-gitbash@0.3.3
+%DSH_CLI% plugin --profile desktop add @riverzh/dsh-gitbash@0.4.0
 ```
 
 最新版可用 `@riverzh/dsh-gitbash@latest`。
@@ -574,7 +574,7 @@ Git/MSYS2、审批、沙箱与 UI 证据作为历史保留。
 pnpm install
 pnpm build        # lib/index.js + lib/client.js
 pnpm check        # tsc --noEmit
-pnpm test         # node:test；190 个用例，含真实 Git/MSYS2 与真实 DSH ToolsService 契约
+pnpm test         # node:test；187 个用例，含真实 Git/MSYS2 与真实 DSH ToolsService 契约
 pnpm selftest     # 纯逻辑自测，不需要 DSH（14 项）
 pnpm compatcheck  # 契约字符串核对；需使用满足 engines.node 的 Node
 ```
@@ -594,18 +594,14 @@ pnpm compatcheck  # 契约字符串核对；需使用满足 engines.node 的 Nod
 ```text
 src/index.ts            host 入口：apply、Config、路由、替换
 src/shared/protocol.ts  host/client 共用 wire 类型
-src/shared/linkpath.ts  Assistant 链接的 Windows shell 路径归一
-src/host/               发现、环境、执行器、jobs、渲染、工具、路由
-src/client/             设置行、store、API、locales、Assistant 链接 wrapper
+src/shared/linkpath.ts  Windows shell 路径归一（唯一语法）
+src/host/               发现、环境、fs 路径适配、执行器、jobs、工具、路由
+src/client/             设置行、store、API、locales
 tests/                  单元 + 真实集成测试
 scripts/                selftest、compatcheck
 docs/                   设计、真机记录、截图
 lib/                    构建产物，供 link: 安装
 ```
-
-Web client 以 external 方式 require `@deepseek-ai/dsh-client-ui-primitives/client`
-（在 `dsh.client.external` 声明），共享 DSH 的 `MarkdownDelegateProvider` React
-context；`build.mjs` 必须保持 external。
 
 `src/` 与 `lib/` 必须同步；`link:` 安装实际加载 `lib/`。`docs/` 的唯一索引是
 [docs/README.md](docs/README.md)，未登记的文档视为不存在。

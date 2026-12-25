@@ -1,7 +1,7 @@
 /**
- * Normalize the Windows shell spellings an assistant can put in Markdown
- * destinations. The client renders these paths with the Host's DSH resolver,
- * which expects a drive-qualified Windows path for a Windows workspace.
+ * Normalize Windows shell spellings before the Host filesystem resolves them:
+ * Markdown destinations, file links, file APIs and bash workdir share this
+ * grammar, which expects a drive-qualified Windows path.
  */
 
 /** Whether a path uses a Windows drive or UNC prefix. */

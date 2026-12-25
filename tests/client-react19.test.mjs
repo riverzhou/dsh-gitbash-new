@@ -13,13 +13,6 @@ import { renderToStaticMarkup } from 'react-dom/server'
 
 const source = readFileSync(new URL('../lib/client.js', import.meta.url), 'utf8')
 const require = createRequire(import.meta.url)
-const { createContext, createElement, useContext } = React
-const MarkdownDelegateContext = createContext({})
-const primitives = {
-  MarkdownDelegateProvider: ({ children, ...delegate }) =>
-    createElement(MarkdownDelegateContext.Provider, { value: delegate }, children),
-  useMarkdownDelegate: () => useContext(MarkdownDelegateContext),
-}
 
 test('the settings row renders through the real React 19 page-seed modules', () => {
   assert.equal(React.version.split('.')[0], '19')
@@ -33,9 +26,7 @@ test('the settings row renders through the real React 19 page-seed modules', () 
   }
   vm.runInNewContext(source, sandbox, { filename: 'lib/client.js' })
   assert.ok(registration)
-  const exports = registration.factory(id => (
-    id === '@deepseek-ai/dsh-client-ui-primitives/client' ? primitives : require(id)
-  ))
+  const exports = registration.factory(id => require(id))
   let component
   const scope = {
     getSnapshot: () => ({

@@ -33,12 +33,6 @@ function loadClient() {
   const requireStub = (id) => {
     if (id === 'react') return React
     if (id === 'react/jsx-runtime') return jsxRuntime
-    if (id === '@deepseek-ai/dsh-client-ui-primitives/client') {
-      return {
-        MarkdownDelegateProvider: ({ children }) => children ?? null,
-        useMarkdownDelegate: () => ({}),
-      }
-    }
     throw new Error(`unexpected client require: ${id}`)
   }
   return {

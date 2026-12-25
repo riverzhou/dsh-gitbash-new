@@ -11,7 +11,7 @@ escalation, terminal cards, PTC and `meta.cwd`.
 This is the complete user manual and reference. It covers installation, daily
 usage, the security model, settings, troubleshooting and development.
 
-> **DSH 0.3.0-rc.4 baseline (`^0.3.0-rc.4`), plugin 0.3.3.** Windows 10/11 only.
+> **DSH 0.3.0-rc.4 baseline (`^0.3.0-rc.4`), plugin 0.4.0.** Windows 10/11 only.
 > The plugin registers one plugin-scope `bash` tool with tool-owned guidance and
 > reconciles each agent's visible tool surface: terminal presets hide `pwsh`;
 > presets without a terminal explicitly deny the inherited `bash`. Preset
@@ -77,21 +77,22 @@ usage, the security model, settings, troubleshooting and development.
   `D:\...` and `<...>`-wrapped paths with spaces now mean the same file in
   Assistant Markdown (images/file cards/previews/context menus), the bash
   `workdir`, DSH file and workspace-file APIs, `/api/file`, and the Host
-  compatibility layer for older chat surfaces and file tools. The client
-  wrapper reuses the original Assistant Markdown delegate and the Host layer
-  wraps the raw `ctx.fs` path methods without redrawing Chat UI. POSIX paths
-  are unchanged and no assistant prompt convention is required.
+  compatibility layer for older chat surfaces and file tools. The single Host
+  filesystem adapter normalizes the raw `ctx.fs` path methods; no client UI
+  slot wrapper is needed, so the original renderer and React tree are
+  untouched. POSIX paths are unchanged and no assistant prompt convention is
+  required.
 - **Native DSH display**: terminal cards, the Session panel, job cards and
   subagent cards are rendered by DSH
-  itself — the plugin registers a `bash` tool with `meta.cwd` and wraps only
-  the Assistant Markdown path delegate, it does not draw its own chat UI.
+  itself — the plugin registers a `bash` tool with `meta.cwd` and one Host
+  filesystem path adapter, it does not draw its own chat UI.
 - **A compact settings row** with automatic discovery, an instant profile
   selector, compatibility mode, one-line warning and folded diagnostics.
 - **Explicit security**: never silently widens permissions. `workspace-write`
   runs bash unconfined and labels the result with `[compat: ...]`, `read-only`
   refuses, and `strict` allows only `danger-full-access`. See
   [Security model](#security-model-read-this-first).
-- **Verified on DSH 0.3.0-rc.4, plugin 0.3.3**: 190 unit/integration tests
+- **Verified on DSH 0.3.0-rc.4, plugin 0.4.0**: 187 unit/integration tests
   (including real `ToolsService` restriction and dynamic-schema contracts, a
   real React 19 render, apply wiring and environment-scrub canaries),
   `selftest` 14 checks, and 13 deployed contract bundle groups. A fresh isolated
@@ -152,7 +153,7 @@ Reopen DSH, then hard-refresh the Web UI (`Ctrl+Shift+R`).
 ### From npm (published)
 
 ```bat
-%DSH_CLI% plugin --profile desktop add @riverzh/dsh-gitbash@0.3.3
+%DSH_CLI% plugin --profile desktop add @riverzh/dsh-gitbash@0.4.0
 ```
 
 Use `@riverzh/dsh-gitbash@latest` for the newest release.
@@ -655,7 +656,7 @@ Earlier 0.2.x Git/MSYS2, approval, sandbox and UI evidence is historical.
 pnpm install
 pnpm build        # lib/index.js + lib/client.js
 pnpm check        # tsc --noEmit
-pnpm test         # node:test; 190 tests, including real Git/MSYS2 and real DSH ToolsService contracts
+pnpm test         # node:test; 187 tests, including real Git/MSYS2 and real DSH ToolsService contracts
 pnpm selftest     # pure-logic checks, no DSH needed (14 checks)
 pnpm compatcheck  # contract-string check; requires a Node satisfying engines.node
 ```
@@ -678,18 +679,14 @@ relative to the cwd. Directory checks are asynchronous and honor cancellation.
 ```text
 src/index.ts            host entry: apply, Config, routes, replacement
 src/shared/protocol.ts  host/client wire types and route constants
-src/shared/linkpath.ts  Windows shell path normalizer for assistant links
-src/host/               discovery, env, executor, jobs, rendering, tool, routes
-src/client/             settings row, store, API, locales, assistant-link wrapper
+src/shared/linkpath.ts  Windows shell path normalizer (single grammar)
+src/host/               discovery, env, fs path adapter, executor, jobs, tool, routes
+src/client/             settings row, store, API, locales
 tests/                  unit + real integration tests
 scripts/                selftest, compatcheck
 docs/                   design, real-machine record, screenshots
 lib/                    built output committed for link: installs
 ```
-
-The Web client imports `@deepseek-ai/dsh-client-ui-primitives/client` as an
-external module (declared in `dsh.client.external`) to share DSH's
-`MarkdownDelegateProvider` React context; `build.mjs` must keep it external.
 
 `src/` and `lib/` must stay in sync; `dsh plugin add link:` loads `lib/`.
 `docs/` is indexed by [docs/README.md](docs/README.md); unregistered docs are

@@ -67,6 +67,8 @@ test('normalizeFsPath reuses the single link-path rules and maps Git Bash home/t
 test('workspaceAliasCandidates only repairs a known workspace prefix', () => {
   assert.deepEqual(workspaceAliasCandidates(String.raw`D:\GitHub\GT7PS5UE5\D/GitHub/GT7PS5UE5/refs/a b.png`, [CWD]),
     [CANONICAL])
+  assert.deepEqual(workspaceAliasCandidates('D:/GitHub/GT7PS5UE5/docs/D/GitHub/GT7PS5UE5/refs/a b.png', [CWD]),
+    [CANONICAL])
   assert.deepEqual(workspaceAliasCandidates(CANONICAL, [CWD]), [])
   assert.deepEqual(workspaceAliasCandidates(String.raw`C:\other\D/GitHub/a.png`, [CWD]), [])
 })

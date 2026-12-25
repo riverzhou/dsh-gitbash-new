@@ -9,7 +9,6 @@ import { createElement } from 'react'
 import { dictionaries, LOCALE_NS } from './locales.ts'
 import { TerminalToolRow } from './row.tsx'
 import { COMPAT_MODES, MSYSTEM_SETTINGS, SETTINGS_NAMESPACE, stripMatchingQuotes } from '../shared/protocol.ts'
-import { installAssistantLinkCompat } from './chat-links.tsx'
 import type { RowConfig } from './store.ts'
 import type {
   ConfigFormsLike,
@@ -91,20 +90,6 @@ export function apply(ctx: PluginClientContextLike): void {
 
   const slots = readService<SlotsServiceLike>(ctx, 'slots')
   if (slots === undefined || slots === null || typeof slots.inject !== 'function') return
-
-  // Assistant Markdown paths are authored before the Host resolver sees them.
-  // This wrapper normalizes them at the rendering boundary without changing
-  // the shared DSH renderer or requiring an assistant-side prompt convention.
-  try {
-    const disposeLinkCompat = installAssistantLinkCompat(slots, (message, error) => {
-      console.warn(message, error)
-    })
-    if (typeof ctx.effect === 'function') {
-      ctx.effect(() => disposeLinkCompat, 'dsh-gitbash: assistant link paths')
-    }
-  } catch (error) {
-    console.warn('[dsh-gitbash] assistant link path compatibility failed:', error)
-  }
 
   const forms = readService<ConfigFormsLike>(ctx, 'configForms')
   const nativeForm = (): SettingsScopeLike<RowConfig> | undefined => {
@@ -212,4 +197,3 @@ export function apply(ctx: PluginClientContextLike): void {
  */
 export { createRowController, NOTICE_VERSION_OK, NOTICE_VERSION_OK_UNSAVED } from './store.ts'
 export { shouldShowNotice } from './row.tsx'
-export { createAssistantNodeLinkComponent, installAssistantLinkCompat } from './chat-links.tsx'

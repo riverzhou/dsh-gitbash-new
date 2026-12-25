@@ -139,7 +139,7 @@ src/
 ├── index.ts                 # host 半区入口：apply、Config、设置读取、路由/替换装配
 ├── shared/
 │   ├── protocol.ts          # host/client 共享的 wire 常量与类型（单一事实来源）
-│   └── linkpath.ts          # Assistant Markdown 的 Windows shell 路径归一
+│   └── linkpath.ts          # Windows shell 路径归一（Host 单一语法入口）
 ├── host/
 │   ├── types.ts             # DSH 0.3.0-rc.4 契约的结构性窄化（不 import 官方包）
 │   ├── settings.ts          # Config（schemastery、volatile）+ 解析/校验
@@ -153,11 +153,10 @@ src/
 │   ├── bash-tool.ts         # defineTool 等价定义：params/output/execute/present*
 │   ├── replace.ts           # 插件作用域 global bash + 动态 schema；per-agent/preset 对账、pending 重试与释放
 │   ├── routes.ts            # /api/dsh-gitbash/{state,discover,validate}
-│   └── diag.ts              # %TEMP%\dsh-gitbash.log（单行、去换行）
+│   ├── diag.ts              # %TEMP%\dsh-gitbash.log（单行、去换行）
+│   └── fs-paths.ts          # ctx.fs 的 Windows 路径兼容（resolve/lstat 包装）
 └── client/
     ├── index.ts             # 注册 settings.general.item（configForms.whileServed）
-    ├── chat-links.tsx       # shadow assistant-step，包原 Markdown delegate 做路径归一
-    ├── primitives.d.ts      # external MarkdownDelegateProvider 的结构性类型声明
     ├── row.tsx              # 设置行 UI（可访问性/主题/窄宽度）
     ├── store.ts             # configForms + /api 状态（请求时序/错误归属）
     ├── api.ts               # 同源 fetch（ok/形状/空 body/超时）
@@ -492,56 +491,45 @@ interface BashProfile {
 - 结果文本使用短标记 `[compat: bash runs outside the DSH file sandbox (session mode …)]`；
   工具描述明确它是**部署提示，不是命令 stderr**。
 
-### 6.2.1 Windows shell 路径归一（client + host）
+### 6.2.1 Windows shell 路径归一（Host 单层）
 
 DSH Web 的 Assistant Markdown 在解析本地图片/文件链接时，会把 authored destination
 交给 `fileMediaUrl` / `resolveWorkspacePath`（官方 `dsh-util-workspace-path`）。旧
 版本对 Windows 的 `/d/...`、无冒号 `D/...` 等 shell 写法不能得到正确 Host 路径：
 `D/...` 会被当相对路径拼出双根，`/d/...` 在 Windows Host 上被当当前盘根。
 
-插件在渲染边界修，不改 DSH 文件：
+0.4.0 起插件**不改 UI、不 shadow slot**，整个修复只有一份共享语法和一个 Host
+文件系统适配器：
 
-- `src/shared/linkpath.ts` 的 `normalizeLinkPath(path, { cwd, windows })` 是单一入口：
-  归一 `/d/...`、`/cygdrive/d/...`、无冒号且同盘符或大写盘符的 `D/...`、`D:\...`
-  与尖括号包裹；`cwd` 为 POSIX 时原样返回。client 插件只在 win32 加载。
-- `src/client/chat-links.tsx` 通过公开 `ctx.slots.inject('conversation.chat.node')`
-  注册 priority **-1** 的 `assistant-step` shadow entry。它从 `slots.entries` 找原
-  entry，复制原 `locale`/`inject`/`store`，并在 register 后把原 `children` 赋给
-  shadow entry（children 由原 entry 声明，shadow entry 不能再声明一次；否则
-  `renderSlot` 不会绑定）。`findOriginal` 动态找原组件；首轮 slot 声明时若原 entry
-  尚未出现，用最多 20 次 microtask 重试。`slots.entries` 不存在（旧 host）时 no-op。
-- wrapper 嵌一层 `MarkdownDelegateProvider`（来自 external 的
-  `@deepseek-ai/dsh-client-ui-primitives/client`，同一 React context，不打包副本），
-  归一 delegate 的 `fileImages.resolve/resourceAddress`、`openFile`、
-  `getTriggerProps.path`，以及 node props 的 `resolveFilePath`/`openFile`；原
-  `AssistantNodeView` 完全复用，不重画聊天 UI。`dsh.client.inject` 列
-  `@deepseek-ai/dsh-client-ui-chat`，`dsh.client.external` 列 primitives/client；
-  `build.mjs` 同样 external。
-- 回归：`tests/linkpath.test.mjs` 覆盖各写法 × 有无空格 × workspace 内/外；
-  `tests/client-chat-links.test.mjs` 用真实 React 19 SSR 验证 delegate、trigger、
-  node props 和 slot 元数据复制。2026-12-26 的 DSH 0.3.0-rc.4 源码侧另有等价核心
-  resolver 修复 `c074fbdb4f`（插件不依赖它；它是未来版本的长期正确性兜底）。
-
-0.3.3 起同一份语法也覆盖 Host 侧，保证旧的聊天入口、`/api/file`、DSH 文件工具与
-workspace-file RPC 一致：
-
+- `src/shared/linkpath.ts` 的 `normalizeLinkPath(path, { cwd, windows })` 是唯一
+  拼写语法：归一 `/d/...`、`/cygdrive/d/...`、无冒号且同盘符或大写盘符的 `D/...`、
+  `D:\...` 与尖括号包裹；`cwd` 为 POSIX 时原样返回。插件只在 win32 加载。
 - `src/host/fs-paths.ts` 的 `installFsPathCompat(ctx)` 在 apply 时对 raw
   `ctx.fs.resolve` / `lstat` 加包装（并监听 `internal/service`，覆盖稍后出现的
   `fs` 服务）。Cordis service 访问返回 traceable proxy，必须用
   `Symbol.for('cordis.original')` 找到 raw 实例再改方法；dispose 仅当当前方法仍是
   本插件 wrapper 时恢复原方法。
 - `normalizeFsPath` 复用 `normalizeLinkPath`，并额外把 `~/...` / `/tmp/...` 映射为
-  宿主 home/temp；`resolve` / `lstat` 对已知 Workspace root 的旧客户端双根
-  `<root>\\D/GitHub/...` 生成候选（`workspaceAliasCandidates`）。**已有字面路径
-  永远优先**；仅当字面路径不存在且候选存在时采用，避免把普通相对路径写成别处。
-  Root 来源为 `opts.cwd`、`workingDirectory.get(agent.session)` 与 session header
-  cwd，因此 `/api/file` 没有 cwd 也能修调用。
+  宿主 home/temp。`resolve` / `lstat` 对已知 Workspace root 下**任意边界**开始的
+  别名后缀生成候选（`workspaceAliasCandidates`，如 `<root>\\D/GitHub/...` 与
+  `<root>\\docs/D/GitHub/...`）。**已有字面路径永远优先**；仅当字面路径不存在且
+  候选存在时采用。Root 来源为 `opts.cwd`、`workingDirectory.get(agent.session)`
+  与 session header cwd，因此 `/api/file` 没有 cwd 也能修调用。
+- Assistant Markdown / 用户消息 / 文档预览不再有专门 wrapper：DSH 旧
+  `resolveWorkspacePath` 生成的 `/D/...` 或双根路径会进入 `/api/file` 或 session
+  file address 的 Host 文件 API，由同一个 `ctx.fs` 适配器修正成同一真实文件；
+  DSH 文件工具、workspace-file RPC 和文件卡也走这条链。
 - `resolveWorkdir` 与 legacy MSYS session cwd 同样走 `normalizeLinkPath`，故
   `D/...`、`/d/...`、`/cygdrive/d/...`、`D:\...`、尖括号、`~/...` 与 `/tmp`
   都能成为 Windows spawn cwd；原有 `C:foo`/UNC/device 拒绝规则保持不变。
-- 回归：`tests/fs-paths.test.mjs` 用真实 Cordis service proxy、late
-  `internal/service`、字面优先与候选修复；`tests/env.test.mjs` 覆盖 workdir 的
-  Windows/无冒号/POSIX/`~`/`/tmp`/MSYS session cwd 写法。
+- 回归：`tests/linkpath.test.mjs` 覆盖各写法 × 有无空格 × workspace 内/外；
+  `tests/fs-paths.test.mjs` 用真实 Cordis service proxy、late
+  `internal/service`、字面优先、双根/嵌套文档候选修复；`tests/env.test.mjs`
+  覆盖 workdir 的 Windows/无冒号/POSIX/`~`/`/tmp`/MSYS session cwd 写法。
+  0.3.2/0.3.3 曾以 `assistant-step` client wrapper 临时修复，0.4.0 已彻底移除
+  该 wrapper、`dsh.client.inject`/`external` 与对应测试。2026-12-26 的 DSH
+  0.3.0-rc.4 源码侧另有等价核心 resolver 修复 `c074fbdb4f`（插件不依赖它；它是
+  未来版本的长期正确性兜底）。
 
 ### 6.3 诊断
 
@@ -630,10 +618,10 @@ workspace-file RPC 一致：
 
 ## 9. 打包与安装
 
-- npm 包名：`@riverzh/dsh-gitbash`（DSH entry id 仍是 `dsh-gitbash`）；`0.1.0` 是内部实现基线，`0.2.0` 是首个公开发布版本，`0.2.1` 为审计修复版，`0.2.2` 修复 Windows 信号/`PWD` 与设置页浅深色，`0.2.3` 同步 DSH 0.2.2 契约，`0.2.4`/`0.2.5`/`0.2.6` 为三轮审计修复版，`0.2.7` 同步 DSH 0.2.2-rc.3 的错误语义与失败保真，`0.2.8` 为全库审计/回归/截图发布，`0.3.0` 同步 DSH 0.3.0-rc.4（global tools/guidance/React 19/Node 24.22.3/新错误语义/主题与 job exitCode），`0.3.1` 为全量代码/文档/截图审计发布（preset 工具面对账、热 schema、pending 重试、异步 workdir、fail-closed compat、semver/Node 兼容门禁与隐私截图清理），`0.3.2` 为 Assistant Markdown Windows shell 链接路径的 client-only 归一修复（`assistant-step` wrapper + `normalizeLinkPath`），`0.3.3` 把同一路径语法扩到 Host `ctx.fs`、`/api/file`、文件工具与 bash `workdir`（含 `~`/`/tmp` 与双根修复）；License 为 `GPL-3.0-only`。
+- npm 包名：`@riverzh/dsh-gitbash`（DSH entry id 仍是 `dsh-gitbash`）；`0.1.0` 是内部实现基线，`0.2.0` 是首个公开发布版本，`0.2.1` 为审计修复版，`0.2.2` 修复 Windows 信号/`PWD` 与设置页浅深色，`0.2.3` 同步 DSH 0.2.2 契约，`0.2.4`/`0.2.5`/`0.2.6` 为三轮审计修复版，`0.2.7` 同步 DSH 0.2.2-rc.3 的错误语义与失败保真，`0.2.8` 为全库审计/回归/截图发布，`0.3.0` 同步 DSH 0.3.0-rc.4（global tools/guidance/React 19/Node 24.22.3/新错误语义/主题与 job exitCode），`0.3.1` 为全量代码/文档/截图审计发布（preset 工具面对账、热 schema、pending 重试、异步 workdir、fail-closed compat、semver/Node 兼容门禁与隐私截图清理），`0.3.2` 曾为 Assistant Markdown Windows shell 链接路径的 client-only 归一修复（`assistant-step` wrapper + `normalizeLinkPath`），`0.3.3` 把同一路径语法扩到 Host `ctx.fs`、`/api/file`、文件工具与 bash `workdir`（含 `~`/`/tmp` 与双根修复），`0.4.0` 删除 client slot/React wrapper 并把全部路径修复收敛到单一 Host 适配器（含文档预览嵌套候选）；License 为 `GPL-3.0-only`。
 - `package.json`：
   - `"type":"module"`，`main: "lib/index.js"`，`exports: { ".": ..., "./client": ... }`。
-  - `"dsh": { "bundle": { "platforms": ["win32"], "patch": "./cordis.patch.yml" }, "client": { "platform": "web", "inject": ["@deepseek-ai/dsh-client-ui-chat"], "external": ["@deepseek-ai/dsh-client-ui-primitives/client"] } }`。
+  - `"dsh": { "bundle": { "platforms": ["win32"], "patch": "./cordis.patch.yml" }, "client": { "platform": "web" } }`。
   - `"engines": { "node": "^24.22.3 || >=26.13.1", "dsh": "^0.3.0-rc.4" }`（下界与当前 DSH 精确一致；0.3.x 上界由 caret 约束）。
   - 依赖：`@deepseek-ai/schemastery`（`~3.20.1`，与 DSH 0.3.0-rc.4 的 runtime 一致）；dev：esbuild/typescript/@types/react 19、react 19、react-dom 19、`semver ^7.8.6`（compatcheck 解析标准范围），以及用于真实契约测试的官方 `dsh-tools`/`dsh-system-prompt`/`dsh-tool-registry-native`/`dsh-scope`/`cordis`（仅测试，不进入运行时依赖）。
 - `cordis.patch.yml`：

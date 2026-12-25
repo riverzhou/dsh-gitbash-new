@@ -81,10 +81,17 @@ export function workspaceAliasCandidates(path: string, roots: Iterable<string>):
     if (normalizedPath.length <= normalizedRoot.length + 1) continue
     if (normalizedPath.slice(0, normalizedRoot.length).toLowerCase() !== normalizedRoot.toLowerCase()) continue
     if (normalizedPath[normalizedRoot.length] !== '/') continue
-    const tail = path.slice(normalizedRoot.length + 1)
-    if (!/^[A-Za-z][\\/]/u.test(tail)) continue
-    const candidate = normalizeLinkPath(tail, { cwd: rawRoot, windows: true })
-    if (WINDOWS_DRIVE_PATH.test(candidate) && slashed(candidate) !== normalizedPath) candidates.add(candidate)
+    // A document preview can join the alias below its own subdirectory, not
+    // only directly below the workspace root; check every boundary inside the
+    // known root so that `<root>/docs/D/GitHub/...` also repairs.
+    for (let index = normalizedRoot.length; index < path.length - 2; index += 1) {
+      const separator = path[index]
+      if (separator !== '/' && separator !== '\\') continue
+      const tail = path.slice(index + 1)
+      if (!/^[A-Za-z][\\/]/u.test(tail)) continue
+      const candidate = normalizeLinkPath(tail, { cwd: rawRoot, windows: true })
+      if (WINDOWS_DRIVE_PATH.test(candidate) && slashed(candidate) !== normalizedPath) candidates.add(candidate)
+    }
   }
   return [...candidates]
 }

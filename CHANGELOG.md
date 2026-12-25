@@ -3,6 +3,24 @@
 All notable changes to this project are documented here. One version per
 entry; the Git history is the evidence.
 
+## 0.4.0 — 2026-12-26
+
+### One path adapter, no client UI wrapper
+
+- **Removed the 0.3.2 client slot wrapper**: no `assistant-step` shadow entry,
+  no copied slot metadata, no React Markdown delegate wrapper, and no
+  `dsh.client.inject`/`external` dependencies. The original DSH chat React
+  tree is untouched again.
+- **One Host path seam**: Assistant Markdown now reaches the same
+  `ctx.fs.resolve` / `lstat` adapter as `/api/file`, workspace-file RPCs and
+  DSH file tools. The adapter also repairs alias segments below a known
+  workspace root (for example a document preview path
+  `<root>/docs/D/GitHub/...`), still preferring an existing literal path.
+- **Workdir and legacy MSYS session cwd** keep using the shared
+  `normalizeLinkPath`; POSIX and security behavior are unchanged.
+- The package client manifest is back to `{ "platform": "web" }`; the Web
+  bundle again requires only React page seeds.
+
 ## 0.3.3 — 2026-12-26
 
 ### Windows shell paths across the Host
