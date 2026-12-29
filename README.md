@@ -11,7 +11,7 @@ escalation, terminal cards, PTC and `meta.cwd`.
 This is the complete user manual and reference. It covers installation, daily
 usage, the security model, settings, troubleshooting and development.
 
-> **DSH 0.3.0-rc.4 baseline (`^0.3.0-rc.4`), plugin 0.4.2.** Windows 10/11 only.
+> **DSH 0.4.0-rc.2 baseline (`^0.4.0-rc.2`), plugin 0.5.0.** Windows 10/11 only.
 > The plugin registers one plugin-scope `bash` tool with tool-owned guidance and
 > reconciles each agent's visible tool surface: terminal presets hide `pwsh`;
 > presets without a terminal explicitly deny the inherited `bash`. Preset
@@ -56,16 +56,18 @@ usage, the security model, settings, troubleshooting and development.
   Discovery reads the registry, `where.exe`, PATH and the usual install roots,
   validates the candidate with `bash --version`, and never proposes WSL's
   `bash.exe`.
-- **Official 0.3 tool contract**: `description`, `command`, `timeoutMs`,
+- **Official DSH tool contract**: `description`, `command`, `timeoutMs`,
   `workdir`, `run_in_background`, `sandbox_permissions` / `justification`, POSIX
   and Windows-form workdirs, the same `[exit code: N]`, `[stderr]` and
   truncation spill markers, and `meta.cwd` for the terminal card. The model
   schema keeps `description` required, while execution/replay accepts its
-  omission as DSH 0.3 does. Repeated or weaker sandbox modes are no-ops;
+  omission as DSH does. Repeated or weaker sandbox modes are no-ops;
   unadvertised escalation fields are `ToolArgsError`.
 - **Background work**: `run_in_background` returns a job id; collect with
   `job_output`, stop with `job_kill`, and a foreground call past its deadline is
-  promoted to a job instead of being killed.
+  promoted to a job instead of being killed. On DSH 0.4 a foreground job starts
+  as an attached, hidden job and is detached into the visible roster when it is
+  promoted; `job_list` does not show an ordinary foreground call while it runs.
 - **Isolation instead of improvisation**: PATH entries from the other bash
   family are filtered out, `MSYSTEM` matches the selected profile, and Git's
   `bin\bash.exe` launcher is canonicalized to `usr\bin\bash.exe`, so the
@@ -92,14 +94,14 @@ usage, the security model, settings, troubleshooting and development.
   runs bash unconfined and labels the result with `[compat: ...]`, `read-only`
   refuses, and `strict` allows only `danger-full-access`. See
   [Security model](#security-model-read-this-first).
-- **Verified on DSH 0.3.0-rc.4, plugin 0.4.2**: 189 unit/integration tests
+- **Verified on DSH 0.4.0-rc.2, plugin 0.5.0**: 190 unit/integration tests
   (including real `ToolsService` restriction and dynamic-schema contracts, a
-  real React 19 render, apply wiring and environment-scrub canaries),
-  `selftest` 14 checks, and 13 deployed contract bundle groups. A fresh isolated
-  DSH 0.3.0-rc.4 profile ran a live Git Bash call (`MINGW64`), a background job
-  with exit code 3, assembled guidance with no `pwsh` prompt, and rendered both
-  light/dark plus expanded settings in Chinese and English with real Chromium.
-  Earlier 0.2.x evidence remains in [docs/SMOKE.md](docs/SMOKE.md).
+  real React 19 render, apply wiring, job detach/PTC parent-token coverage and
+  environment-scrub canaries), `selftest` 14 checks, and compatcheck against
+  DSH 0.4.0-rc.2. The upgraded desktop profile hot-reloaded plugin 0.5.0 and a
+  live bash call ran through the plugin in that same DSH process. Earlier
+  isolated 0.3.x profile, Git/MSYS2 and Chromium evidence remains in
+  [docs/SMOKE.md](docs/SMOKE.md).
 
 ---
 
@@ -107,10 +109,10 @@ usage, the security model, settings, troubleshooting and development.
 
 | Item | Requirement |
 |---|---|
-| DSH | `^0.3.0-rc.4` (tested on desktop runtime `0.3.0-rc.4`) |
+| DSH | `^0.4.0-rc.2` (tested on desktop runtime `0.4.0-rc.2`) |
 | Windows | Windows 10/11, x64; MSYS2 arm64 environments are also supported |
 | bash provider | Git for Windows and/or MSYS2 |
-| Node.js | `^24.22.3 \|\| >=26.13.1`, development/build only (the DSH 0.3.0 floor; DSH Desktop bundles v24.22.3) |
+| Node.js | `^24.22.3 \|\| >=26.13.1`, development/build only (the DSH 0.4.0 floor; DSH Desktop bundles v24.22.3) |
 | Optional | Cygwin, best-effort and not recommended |
 
 - Git Bash and MSYS2 both use the MSYS2 runtime. That runtime cannot start
@@ -126,12 +128,12 @@ usage, the security model, settings, troubleshooting and development.
 ### Use the CLI that ships with DSH Desktop
 
 Do **not** use an old global npm `dsh` (for example `0.1.7`); it does not know
-the DSH 0.3 plugin/profile contract. Use the CLI under the desktop install:
+the DSH 0.4 plugin/profile contract. Use the CLI under the desktop install:
 
 ```bat
 set "DSH_CLI=%LOCALAPPDATA%\Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd"
 %DSH_CLI% --version
-:: expect 0.3.0-rc.4 or newer within 0.3.x
+:: expect 0.4.0-rc.2 or newer within 0.4.x
 ```
 
 Fully quit DSH Desktop before changing a profile.
@@ -153,7 +155,7 @@ Reopen DSH, then hard-refresh the Web UI (`Ctrl+Shift+R`).
 ### From npm (published)
 
 ```bat
-%DSH_CLI% plugin --profile desktop add @riverzh/dsh-gitbash@0.4.2
+%DSH_CLI% plugin --profile desktop add @riverzh/dsh-gitbash@0.5.0
 ```
 
 Use `@riverzh/dsh-gitbash@latest` for the newest release.
@@ -268,7 +270,7 @@ The plugin therefore makes the trade-off **explicit**:
 
 | Parameter | Type | Required | Notes |
 |---|---|---|---|
-| `description` | string | yes in the model schema | Clear 5–10 word description shown in the UI; execution/replay also accepts omission, matching DSH 0.3 `tool-bash` |
+| `description` | string | yes in the model schema | Clear 5–10 word description shown in the UI; execution/replay also accepts omission, matching the official `tool-bash` |
 | `command` | string | yes | Executed as `bash -c '<command>'`; use POSIX syntax |
 | `timeoutMs` | number | no | Positive; resolved by the mounted `ctx.shell` executor (defaults `120000`, cap `600000`) |
 | `workdir` | string | no | Working directory; relative paths resolve against the session cwd |
@@ -354,7 +356,7 @@ justification: "Need to write the build cache under <path> because ..."
 
 DSH asks the user for a strictly wider mode. Approval applies to that one call.
 Requests for the current mode or a weaker mode keep the effective mode without
-asking; on DSH 0.3 an escalation field the composition does not advertise is a
+asking; on DSH an escalation field the composition does not advertise is a
 `ToolArgsError` (`invalid arguments: ...`). In `compat: strict`,
 `workspace-write` is refused by this plugin, so escalation must target
 `danger-full-access`.
@@ -553,7 +555,7 @@ UCRT64, you are probably running an older plugin build or a stale session.
 | Symptom | What to do |
 |---|---|
 | Settings says no bash found | Install Git for Windows or MSYS2; click **Refresh**; or enter `<root>\usr\bin\bash.exe` manually (no quotes) |
-| New session still has `pwsh` | Confirm DSH satisfies `^0.3.0-rc.4`, the plugin is in the profile bundles, and DSH was restarted; inspect `%TEMP%\dsh-gitbash.log` for `replace:` |
+| New session still has `pwsh` | Confirm DSH satisfies `^0.4.0-rc.2`, the plugin is in the profile bundles, and DSH was restarted; inspect `%TEMP%\dsh-gitbash.log` for `replace:` |
 | A subagent or Chat session has no bash | Check the preset/child tool filter: inherited `bash` follows `tools.restrict` allow/deny, and the built-in Chat preset intentionally excludes terminal tools |
 | Git session reports `MSYSTEM=UCRT64` | Old `bin\bash.exe` path/build; use Auto/Refresh; current builds canonicalize to `usr\bin\bash.exe` |
 | MSYS2 environment not installed | Install it in MSYS2; the profile only lists environments whose `bin` directory exists |
@@ -603,7 +605,7 @@ For a full real-machine transcript, see [docs/SMOKE.md](docs/SMOKE.md).
 
 ## Compatibility and upgrades
 
-- Baseline DSH: **0.3.0-rc.4** (`engines.dsh: ^0.3.0-rc.4`). The plugin uses
+- Baseline DSH: **0.4.0-rc.2** (`engines.dsh: ^0.4.0-rc.2`). The plugin uses
   structural projections of official services (`ctx.tools`,
   `ctx.systemPrompt`, `ctx.subprocess`, `ctx.jobs`, `ctx.sandboxPolicy`,
   `ctx.shell`, `ctx.shellEnv`, `ctx.workingDirectory`, `ctx.approval`,
@@ -632,6 +634,18 @@ For a full real-machine transcript, see [docs/SMOKE.md](docs/SMOKE.md).
   3. rebuild (`pnpm build`) if `src/` changed; the committed `lib/` must match
      `src/`
   4. restart DSH and hard-refresh the Web UI
+- DSH 0.4 job contract: foreground bash calls register with `attached: true`;
+  a timeout calls `jobs.detach()` before reading and promoting the job, while a
+  settled foreground job is removed. The nested-call sandbox policy also passes
+  the enclosing execution token (`parent`) so PTC escalation inheritance works.
+- On 2026-12-30 the plugin was checked against DSH `0.4.0-rc.2`: the upgrade
+  guides `v0.4.0-alpha.1` (job detach, Cordis event options, workspace
+  environment/identity), `v0.4.0-alpha.2` (agent-loop create, workspace-files
+  locations, session-stop ids, scroll/transcript slots), `v0.4.0-alpha.3`
+  (LLM type maps) and `v0.4.0-rc.2` (POSIX new-file mode) were reviewed; only
+  job detach and the sandbox-policy parent token touch this plugin. The
+  workspace-files guide's `workspaceFiles` RPC signature is not called by the
+  plugin; its `ctx.fs` path adapter remains compatible.
 - Non-Windows does not register any behaviour: `package.json` declares
   `dsh.bundle.platforms: ["win32"]` (DSH Host admission) and
   `cordis.patch.yml` disables the entry when `process.platform !== 'win32'`.
@@ -656,7 +670,7 @@ Earlier 0.2.x Git/MSYS2, approval, sandbox and UI evidence is historical.
 pnpm install
 pnpm build        # lib/index.js + lib/client.js
 pnpm check        # tsc --noEmit
-pnpm test         # node:test; 189 tests, including real Git/MSYS2 and real DSH ToolsService contracts
+pnpm test         # node:test; 190 tests, including real Git/MSYS2 and real DSH ToolsService contracts
 pnpm selftest     # pure-logic checks, no DSH needed (14 checks)
 pnpm compatcheck  # contract-string check; requires a Node satisfying engines.node
 ```
@@ -701,7 +715,7 @@ pnpm test
 pnpm pack
 ```
 
-The npm package is `@riverzh/dsh-gitbash` (the DSH entry id stays `dsh-gitbash`) with `engines.dsh = "^0.3.0-rc.4"` and
+The npm package is `@riverzh/dsh-gitbash` (the DSH entry id stays `dsh-gitbash`) with `engines.dsh = "^0.4.0-rc.2"` and
 `engines.node = "^24.22.3 || >=26.13.1"`. It ships the host entry, client bundle, `lib/`, `src/`,
 `cordis.patch.yml`, docs and both READMEs. `dsh.bundle.platforms` restricts the
 bundle to Windows, so a non-Windows DSH skips it before the patch is read.

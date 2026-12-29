@@ -6,7 +6,7 @@
 
 ---
 
-## 0. 当前状态（2026-12-18 实测）
+## 0. 当前状态（2026-12-30 实测）
 
 | 项 | 实测值 |
 |---|---|
@@ -15,10 +15,10 @@
 | 文件 | 插件源码 + 构建产物 `lib/` + 文档/测试/脚本（见 §3） |
 | 源码 / 技术栈 | TypeScript（host ESM + client bundle）+ esbuild；`lib/` 已构建并入库 |
 | 项目定位 | ✅ **已确定并实现**（见 §1；设计见 `docs/DESIGN.md`） |
-| 版本 / 许可 | `0.4.2` / `GPL-3.0-only` |
-| 验证 | `pnpm test` 189/189（含真实 DSH ToolsService 限制/动态 schema 契约、React 19 渲染、apply 装配、环境凭据 scrub、Host `ctx.fs` 路径适配与 Cordis 代理测试）；`pnpm selftest` 14/14；用 DSH Node 跑 `compatcheck --require` 通过（运行时 `0.3.0-rc.5`，range `^0.3.0-rc.4`，13 组部署产物 + manifest/Node/schemastery 核对）；系统 Node v24.21.0 被 `engines.node` 正确拒绝。0.3.1 隔离真机：standard 31 工具（bash 在、pwsh 不在）、Chat 无终端/无 guidance、真实 Git Bash（MINGW64、exit 3）/compat、后台 job `exitCode:3`、guidance；6 张中文/English×light/dark/advanced 真实 Chromium 设置截图；模型 assistant 文本本轮未重试（0.3.0 provider 402）；历史证据见 `docs/SMOKE.md` |
+| 版本 / 许可 | `0.5.0` / `GPL-3.0-only` |
+| 验证 | `pnpm test` 190/190（含真实 DSH ToolsService 限制/动态 schema 契约、React 19 渲染、apply 装配、环境凭据 scrub、Host `ctx.fs` 路径适配与 Cordis 代理测试）；`pnpm selftest` 14/14；用 DSH Node 跑 `compatcheck --require` 通过（运行时 `0.4.0-rc.2`，range `^0.4.0-rc.2`，13 组部署产物 + manifest/Node/schemastery 核对）；系统 Node v24.21.0 被 `engines.node` 正确拒绝。2026-12-30 DSH 0.4.0-rc.2 升级复核：0.5.0 tarball 热重载成功，真实 bash 调用成功。0.3.1 隔离真机：standard 31 工具（bash 在、pwsh 不在）、Chat 无终端/无 guidance、真实 Git Bash（MINGW64、exit 3）/compat、后台 job `exitCode:3`、guidance；6 张中文/English×light/dark/advanced 真实 Chromium 设置截图；模型 assistant 文本本轮未重试（0.3.0 provider 402）；历史证据见 `docs/SMOKE.md` |
 | 平台 | Windows 10（19045）/ Git for Windows 2.56（bash 5.3.15）/ MSYS2 5.3.20（UCRT64） |
-| 运行时 | 系统 Node v24.21.0（低于新 DSH 下限，仅 pnpm 包装）；DSH 自带运行时 Node v24.22.3；DSH 桌面运行时 `0.3.0-rc.5`（compatcheck 2026-12-26 实测；范围 `^0.3.0-rc.4` 仍满足） |
+| 运行时 | 系统 Node v24.21.0（低于新 DSH 下限，仅 pnpm 包装）；DSH 自带运行时 Node v24.22.3；DSH 桌面运行时 `0.4.0-rc.2`（compatcheck 2026-12-30 实测；范围 `^0.4.0-rc.2`） |
 | 已知硬约束 | Git Bash/MSYS2 无法在 DSH Windows ACL 沙箱内启动；兼容模式策略见 §1 与 README |
 
 **构建/测试命令**：`pnpm install` → `pnpm build` → `pnpm check` → `pnpm test` → `pnpm selftest`，随后用满足 `engines.node` 的 Node 跑 `compatcheck`。本机系统 Node v24.21.0 低于下限，因此实际门禁为 `ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" ...`：
@@ -46,7 +46,7 @@
 | 交付物 | 一个可安装的 DSH 双面插件：host 半区（Git/MSYS2 profile 发现与校验、bash 工具、沙箱兼容、设置路由）+ client 半区（设置页、自动发现、MSYS2 环境选择、状态与诊断）；配套测试、中英 README、CHANGELOG、设计/冒烟文档。 |
 | 明确不做的事 | 不改 DSH 源码/安装文件；不自动选 WSL 的 bash；不引入自定义 preset；不接管 `ctx.shell`（pwsh 保留）；Linux/macOS 上不注册任何行为。 |
 | 技术栈 | TypeScript（host ESM + client bundle）、esbuild、React 19 页面种子、官方 `ctx` 服务契约（host 结构性窄化，不 import 官方包）；client 只用页面种子模块（React）；Node `^24.22.3 || >=26.13.1`。 |
-| 最低 DSH | **0.3.0-rc.4**，声明为 `^0.3.0-rc.4`（以 0.3.0-rc.4 的源码与桌面运行时为基线；用特性探测读取服务）。 |
+| 最低 DSH | **0.4.0-rc.2**，声明为 `^0.4.0-rc.2`（以 0.4.0-rc.2 的源码与桌面运行时为基线；用特性探测读取服务）。 |
 | 「怎么算做完」 | ① 新会话的模型工具目录里**只有 `bash`、没有 `pwsh`**，且 bash 命令能真实执行（真机已验证）；② **安全决策如实落地**：`workspace-write` 下 bash 以完全访问运行并在结果/设置页显式标注，`read-only` 拒绝，文件工具仍受官方沙箱（真机已验证 workspace-write；read-only/strict 由单元测试覆盖）；③ `workdir` / 后台任务 / 超时转后台 / 沙箱提权 / 终端卡片与官方 tool-bash 逐项对齐（单测 + 真机 tool call/meta.cwd）；④ 设置页能自动发现、校验、持久化 **Git 与 MSYS2** profile；⑤ 单元/集成测试与真机冒烟全绿；⑥ 安装/卸载/升级路径有文档。 |
 
 > **验收口径**：上面的 ①~⑥ 每条都要有可复现的检验步骤；无法检验的条目不算完成。
@@ -97,7 +97,7 @@ dsh-gitbash-new/
 │   ├── shared/protocol.ts # host/client 共用 wire 常量与类型
 │   ├── shared/linkpath.ts # Windows shell 路径归一（host/client 单一入口）
 │   ├── host/
-│   │   ├── types.ts       # DSH 0.3.0-rc.4 契约的结构性窄化（不 import 官方包）
+│   │   ├── types.ts       # DSH 0.4.0-rc.2 契约的结构性窄化（不 import 官方包）
 │   │   ├── settings.ts    # schemastery Config（volatile）
 │   │   ├── discover.ts    # Git/MSYS2/Cygwin profile 发现、WSL 排除、校验
 │   │   ├── env.ts         # MSYSTEM/PATH 隔离、POSIX↔Windows、workdir
@@ -120,7 +120,7 @@ dsh-gitbash-new/
 │       └── types.ts       # 客户端契约窄化
 ├── tests/
 │   ├── helpers/           # fake / real subprocess
-│   └── *.test.mjs         # 189 个 node:test 用例（含真实 Git/MSYS2、官方 ToolsService 契约、React 19、apply 装配、Host 路径适配）
+│   └── *.test.mjs         # 190 个 node:test 用例（含真实 Git/MSYS2、官方 ToolsService 契约、React 19、apply 装配、Host 路径适配）
 ├── scripts/
 │   ├── selftest.mjs       # 纯逻辑自测
 │   └── compatcheck.mjs    # 对 app.asar 里的官方产物做契约字符串核对；semver/当前 Node 门禁
@@ -250,7 +250,7 @@ dsh-gitbash-new/
     en/zh/ja/es/fr/de/ru/pt。本插件的 `escalationDisplayReason` 必须与官方逐字一致
     （`tests/escalation.test.mjs` 断言），否则非中英界面会掉回英文。
 18. **compatcheck 的版本范围**：脚本只从本包 `engines.dsh` 读取声明的 semver range
-    （当前 `^0.3.0-rc.4`），读取部署的 `dsh/node_modules/@deepseek-ai/dsh/package.json`，
+    （当前 `^0.4.0-rc.2`），读取部署的 `dsh/node_modules/@deepseek-ai/dsh/package.json`，
     用标准 `semver` 判断：`engines.dsh` 与 DSH loader 一样传
     `{includePrerelease:true}`（`0.3.1-rc.1` 等后续预发布仍可接受），Node 范围用默认
     `||` 规则；不满足或
@@ -443,7 +443,7 @@ dsh-gitbash-new/
     - 测试 helper `tests/helpers/real-subprocess.mjs` 必须照 DSH
       `SENSITIVE_ENV_PATTERN` + `DSH_*` 跳过，不能让明文 canary 借 helper 的
       `...process.env` 假绿；`composeEnv` 只显式返回 override/tombstone，不能复制情境凭据。
-    - 版本清单：`package.json`/manifest test/README/CHANGELOG 为 0.4.2；`devDependencies`
+    - 版本清单：`package.json`/manifest test/README/CHANGELOG 为 0.5.0；`devDependencies`
       已含 `semver@^7.8.6`（仅 dev，compatcheck 使用）；`pnpm-workspace.yaml` 只保留当前
       lockfile 仍在用的 16 条 `minimumReleaseAgeExclude`。别加回已移除的 testkit 残留豁免。
     - `lib/` 必须与最终 `src/` 同提交；发布前跑 `npm pack --dry-run`、检查 tarball
@@ -477,3 +477,24 @@ dsh-gitbash-new/
     引号、`~`、`/tmp`），并归一 legacy MSYS 形态的 session cwd。测试：
     `tests/fs-paths.test.mjs`（含真实 Cordis proxy 与 late `internal/service`）、
     `tests/env.test.mjs` 的 workdir 别名矩阵；这些 Node 测试不依赖已安装的 DSH runtime。
+
+47. **DSH 0.4.0-rc.2 契约升级（0.5.0，2026-12-30）**：当前基线是
+    `engines.dsh: ^0.4.0-rc.2`；`schemastery ~3.21.0`，dev 契约包
+    `dsh-scope` / `dsh-system-prompt` / `dsh-tool-registry-native` / `dsh-tools`
+    为 `0.4.0-rc.2`，`cordis ~4.3.0`；`pnpm-workspace.yaml` 只保留当前 lockfile
+    仍在用的 16 条 `0.4.0-rc.2` `minimumReleaseAgeExclude`。compatcheck 的
+    `sandboxPermissionsDescription` / `ESCALATION_SCHEMA_FIELDS` token 现在由
+    `dsh-sandbox` 提供（不是 `dsh-tool-bash`），不要在下次升级中把检查放回旧包。
+    DSH 0.4 的 JobRegistry 增加 `attached` / `detach()`：前台 bash 在
+    `jobs.detach` 存在时用 `attached: true` 注册，超时提升前先 `detach()` 再
+    `read()`；中止/停止流程在仍未结算时也要 detach；已结算的前台 job 用
+    `remove()`；后台调用不 attached。`JobSpec` 带上已校验的 `description`。
+    `ToolExecution.parent.token`（PTC 嵌套执行）必须传给
+    `sandboxPolicy.resolve({ parent })`，让父级提权继承生效；`ToolExecution.host`
+    仍不声明 `host: 'bound'`，保持本地 Windows only。升级指南
+    `v0.4.0-alpha.1`（job detach、Cordis event options、workspace 3/identity）、
+    `v0.4.0-alpha.2`（agent loop create、workspaceFiles location、session-stop ids、
+    scroll/transcript slots）、`v0.4.0-alpha.3`（LLM type maps）、`v0.4.0-rc.2`
+    （POSIX new-file mode）已核对；本插件不调用 workspaceFiles RPC，新增的 `ctx.fs`
+    路径适配仍按旧表面通过。测试 190/190（含 job attached/detach 与 parent token
+    断言）；升级后 0.5.0 tarball 已热重载到 DSH 0.4.0-rc.2，同一进程真实 bash 调用成功。

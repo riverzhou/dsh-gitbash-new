@@ -4,7 +4,7 @@
  * Third-party plugins cannot import `@deepseek-ai/*` host packages: the profile
  * installs only the plugin's own dependencies, and the host runtime lives
  * inside the DSH installation. Every shape below is therefore a *narrowed
- * projection* of the 0.3.0-rc.4 runtime contract, not an import. When DSH changes a
+ * projection* of the 0.4.0-rc.2 runtime contract, not an import. When DSH changes a
  * shape, `scripts/compatcheck.mjs` should fail and this file is the one place
  * to update.
  *
@@ -159,8 +159,12 @@ export interface JobHandleLike {
 export interface JobSpecLike {
   kind: string
   label: string
+  /** Optional UI heading; the bash tool passes its validated `description`. */
+  description?: string
   owner?: string
   toolCall?: { callId: string; rootCallId: string }
+  /** Register a foreground job hidden from job_list until it is promoted with detach(). */
+  attached?: boolean
   outputLimitBytes?: number
   output?: readonly JobOutputSourceLike[]
   run(job: JobHandleLike): JobHooksLike
@@ -203,6 +207,8 @@ export interface JobRegistryLike {
   wait(id: string, timeoutMs: number, caller?: string, signal?: AbortSignal): Promise<JobViewLike>
   read(id: string, caller?: string): JobReadLike
   kill(id: string, caller?: string, reason?: string): 'requested' | 'already-finished'
+  /** DSH 0.4: promote an attached foreground job into the visible background roster. */
+  detach?(id: string, caller?: string): void
   remove(id: string, caller?: string): void
 }
 
@@ -214,7 +220,7 @@ export interface SandboxPolicyLike {
 
 /** The sandbox-policy service (`ctx.sandboxPolicy`). */
 export interface SandboxPolicyServiceLike {
-  resolve(request?: { session?: object; mode?: string }): SandboxPolicyLike
+  resolve(request?: { session?: object; mode?: string; parent?: symbol }): SandboxPolicyLike
 }
 
 /** The mounted shell executor's capability facts (`ctx.shell`). */
@@ -310,6 +316,8 @@ export interface ToolExecutionLike {
   readonly agent?: AgentLike
   readonly callId: string
   readonly rootCallId?: string
+  /** Enclosing execution for PTC nested calls; its escalation grant applies through the token. */
+  readonly parent?: { readonly token: symbol } | undefined
   readonly signal: AbortSignal
   /** Set by the dispatcher for a call on a non-local execution host. */
   readonly host?: unknown

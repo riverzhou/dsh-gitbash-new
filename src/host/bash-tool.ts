@@ -502,7 +502,10 @@ export function createBashTool(runtime: BashToolRuntime): ToolDefinitionLike {
         + '(read-only / workspace-write / danger-full-access)',
       )
     }
-    const resolved = runtime.sandboxPolicy.resolve(exec.agent !== undefined ? { session: exec.agent.session } : {})
+    const resolved = runtime.sandboxPolicy.resolve({
+      ...exec.agent !== undefined ? { session: exec.agent.session } : {},
+      ...exec.parent?.token !== undefined ? { parent: exec.parent.token } : {},
+    })
     const validModes: readonly SandboxMode[] = ['read-only', 'workspace-write', 'danger-full-access']
     if (resolved === undefined || resolved === null || !validModes.includes(resolved.mode as SandboxMode)) {
       throw new Error(
@@ -573,6 +576,7 @@ export function createBashTool(runtime: BashToolRuntime): ToolDefinitionLike {
     cwd: string,
     timeoutMs: number,
     stdoutMaxBytes: number | undefined,
+    attached = false,
   ): StartedJob => {
     const registry = runtime.jobs
     if (registry === undefined) {
@@ -585,8 +589,10 @@ export function createBashTool(runtime: BashToolRuntime): ToolDefinitionLike {
     const id = registry.start({
       kind: 'bash',
       label: args.command,
+      ...args.description !== undefined ? { description: args.description } : {},
       ...owner !== undefined ? { owner } : {},
       toolCall: { callId: exec.callId, rootCallId: exec.rootCallId ?? exec.callId },
+      ...attached ? { attached: true } : {},
       output: processSources(() => process),
       run: () => {
         const job = processJob(
@@ -643,6 +649,12 @@ export function createBashTool(runtime: BashToolRuntime): ToolDefinitionLike {
         } catch {
           // Cleanup is best-effort; the process is already settled.
         }
+      } else {
+        try {
+          registry.detach?.(id, owner)
+        } catch {
+          // A concurrent settlement may win the race; the job stays visible.
+        }
       }
       return settled
     } catch {
@@ -688,6 +700,9 @@ export function createBashTool(runtime: BashToolRuntime): ToolDefinitionLike {
       }
       // A consuming read can race an external removal; report that error
       // instead of fabricating an empty "still running" result.
+      // DSH 0.4 registers foreground jobs as attached and hidden; detach moves
+      // the timed-out job into the visible background roster before reading.
+      registry.detach?.(attached.id, owner)
       const read: JobReadLike = registry.read(attached.id, owner)
       const output = ringDelta(read.chunks)
       const lossy = read.lossy
@@ -848,7 +863,7 @@ export function createBashTool(runtime: BashToolRuntime): ToolDefinitionLike {
       if (promote && runtime.jobs !== undefined) {
         let attached: StartedJob | undefined
         try {
-          attached = startJob(args, exec, env, cwd, timeoutMs, stdoutMaxBytes)
+          attached = startJob(args, exec, env, cwd, timeoutMs, stdoutMaxBytes, typeof runtime.jobs.detach === 'function')
         } catch (error) {
           runtime.warn?.(`bash: job registration refused, running in the foreground with the timeout kill instead: ${String(error)}`)
         }

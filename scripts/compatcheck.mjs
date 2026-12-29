@@ -121,7 +121,6 @@ const checks = [
       '${promoted.timeoutMs}ms; moved to background job ${promoted.jobId}]`',
       'run_in_background',
       'sandbox_permissions',
-      'sandboxPermissionsDescription',
       // Current DSH error identities the plugin mirrors (ToolArgsError prefix,
       // JobError, ToolContextUnavailableError, SubprocessError, failure hook).
       'invalid command: expected a non-empty string',
@@ -231,6 +230,8 @@ const checks = [
       'SANDBOX_ESCALATION_REJECTED',
       'SANDBOX_ESCALATION_CANCELLED',
       'unsupported sandbox escalation from ',
+      'sandboxPermissionsDescription',
+      'ESCALATION_SCHEMA_FIELDS',
     ],
   },
   {

@@ -27,6 +27,7 @@ function createFakeJobs(mode) {
   let hooks
   const registry = {
     calls: [],
+    detachCalls: [],
     start(spec) {
       registry.calls.push(spec)
       hooks = spec.run({ id: 'bash-test', append() {}, updateProgress() {} })
@@ -44,6 +45,7 @@ function createFakeJobs(mode) {
       return { chunks: [{ at: 0, text: 'partial\n', channel: 'stdout' }], lossy: false, job: view('running') }
     },
     kill() { return 'requested' },
+    detach(...args) { registry.detachCalls.push(args) },
     remove() {},
     hooks: () => hooks,
   }
@@ -195,6 +197,8 @@ test('background start returns a job id and a compat note', async () => {
   assert.equal(value.compat, true)
   assert.equal(jobs.calls[0].toolCall.callId, 'call-1')
   assert.equal(jobs.calls[0].owner, 'agent-1')
+  assert.equal(jobs.calls[0].description, 'wait')
+  assert.equal(jobs.calls[0].attached, undefined)
 })
 
 test('a timed-out foreground call is promoted by the job registry', async () => {
@@ -204,8 +208,29 @@ test('a timed-out foreground call is promoted by the job registry', async () => 
   assert.equal(value.kind, 'promoted')
   assert.equal(value.jobId, 'bash-test')
   assert.equal(value.output, 'partial\n')
+  assert.equal(jobs.calls[0].attached, true)
+  assert.deepEqual(jobs.detachCalls, [['bash-test', 'agent-1']])
   const rendered = tool.output.render({}, value)[0].text
   assert.equal(rendered.includes('moved to background job bash-test'), true)
+})
+
+test('sandbox policy resolution forwards an enclosing PTC execution token', async () => {
+  const requests = []
+  const token = Symbol('parent-execution')
+  const tool = createBashTool(runtime({
+    sandboxPolicy: {
+      resolve(request) {
+        requests.push(request)
+        return { mode: 'danger-full-access', workspaceRoot: process.cwd() }
+      },
+    },
+  }))
+  await tool.execute(
+    { command: 'echo parent', description: 'check inherited policy' },
+    { ...execution(), parent: { token } },
+  )
+  assert.equal(requests[0].parent, token)
+  assert.equal(requests[0].session.id, 's1')
 })
 
 test('approved escalation from read-only still runs', async () => {

@@ -8,7 +8,7 @@
 
 本文是完整使用手册：安装、日常用法、安全边界、设置、排障与开发。
 
-> **基线 DSH：0.3.0-rc.4（`^0.3.0-rc.4`），插件 0.4.2。** 仅 Windows 10/11。插件在
+> **基线 DSH：0.4.0-rc.2（`^0.4.0-rc.2`），插件 0.5.0。** 仅 Windows 10/11。插件在
 > 插件作用域注册一个带工具自有 guidance 的 `bash`，并对每个 agent 的实际可见工具面
 > 对账：有终端的 preset 隐藏 `pwsh`，没有终端的 preset 显式拒绝继承来的 `bash`。
 > preset 切换、设置更改和 pending agent 会自动重新同步。
@@ -49,14 +49,16 @@
   `MINGW64` / `CLANG64` / `CLANGARM64` / `MINGW32` / `MSYS`）。发现流程会查
   注册表、`where.exe`、PATH 与常见安装根目录，用 `bash --version` 校验候选，
   且不会把 WSL 的 `bash.exe` 当成候选。
-- **与官方 DSH 0.3 terminal tool 同形的契约**：`description` / `command` /
+- **与官方 DSH terminal tool 同形的契约**：`description` / `command` /
   `timeoutMs` / `workdir` / `run_in_background` / `sandbox_permissions` /
   `justification`，同时接受 POSIX 与 Windows 形式的 workdir，结果标记
   （`[exit code: N]` / `[stderr]` / 截断 spill）与终端卡片用的 `meta.cwd` 都
-  保持一致。模型 schema 仍把 `description` 列为必填，但执行/回放与 DSH 0.3 一样
+  保持一致。模型 schema 仍把 `description` 列为必填，但执行/回放与 DSH 一样
   接受省略；重复或更弱的沙箱模式是 no-op，未 advertise 的提权字段是 `ToolArgsError`。
 - **后台任务**：`run_in_background` 返回 job id，用 `job_output` 收集、
-  `job_kill` 停止；前台超时会转后台（promote），而不是被杀掉。
+  `job_kill` 停止；前台超时会转后台（promote），而不是被杀掉。DSH 0.4 下前台
+  job 先以 attached 隐藏状态注册，超时提升时调用 `jobs.detach()` 进入可见列表；
+  普通前台调用运行期间不会出现在 `job_list`。
 - **隔离而非拼凑**：过滤另一套 bash 家族带来的 PATH 条目，`MSYSTEM` 始终与所选
   profile 一致；Git 的 `bin\bash.exe` launcher 会归一化为 `usr\bin\bash.exe`，
   确保实际运行的就是你组合出来的环境。
@@ -77,13 +79,12 @@
 - **显式安全**：绝不静默放宽权限——`workspace-write` 下以完全访问运行并在结果里
   标注 `[compat: ...]`，`read-only` 拒绝，`strict` 只允许 `danger-full-access`。
   详见[安全边界](#安全边界先读)。
-- **已在 DSH 0.3.0-rc.4 / 插件 0.4.2 验证**：189 个单元/集成用例（含真实
+- **已在 DSH 0.4.0-rc.2 / 插件 0.5.0 验证**：190 个单元/集成用例（含真实
   `ToolsService` 限制与动态 schema 契约、真实 React 19 渲染、apply 装配与
-  环境凭据 scrub canary）、`selftest` 14 项、13 组部署契约 bundle。全新隔离
-  DSH 0.3.0-rc.4 profile 加载本插件后真实执行了 Git Bash（`MINGW64`）、退出码 3 的
-  后台 job、检查了真实 guidance 与无 `pwsh` prompt，并在真实 headless Chromium 中
-  以中文/English 两套 light/dark 及展开高级诊断的干净截图验证设置行。
-  更早 0.2.x 的证据保留在 [docs/SMOKE.md](docs/SMOKE.md)。
+  环境凭据 scrub canary、job detach/PTC parent token 覆盖）、`selftest` 14 项、
+  compatcheck 对 DSH 0.4.0-rc.2 通过。升级后的 desktop profile 热重载插件 0.5.0，
+  并在同一 DSH 进程中真实执行了一次 bash 调用。更早的 0.3.x 隔离 profile、
+  Git/MSYS2 与 Chromium 证据保留在 [docs/SMOKE.md](docs/SMOKE.md)。
 
 ---
 
@@ -91,10 +92,10 @@
 
 | 项 | 要求 |
 |---|---|
-| DSH | `^0.3.0-rc.4`（已在桌面运行时 `0.3.0-rc.4` 实测） |
+| DSH | `^0.4.0-rc.2`（已在桌面运行时 `0.4.0-rc.2` 实测） |
 | Windows | Windows 10/11 x64；MSYS2 arm64 环境也可用 |
 | bash 提供方 | Git for Windows 和/或 MSYS2 |
-| Node.js | `^24.22.3 \|\| >=26.13.1`，仅构建/开发需要（DSH 0.3.0 的下限；DSH Desktop 内置 v24.22.3） |
+| Node.js | `^24.22.3 \|\| >=26.13.1`，仅构建/开发需要（DSH 0.4.0 的下限；DSH Desktop 内置 v24.22.3） |
 | 可选 | Cygwin，best-effort，不推荐 |
 
 - Git Bash 与 MSYS2 共用 MSYS2 运行时；该运行时无法在 DSH 的 Windows ACL 沙箱中
@@ -109,13 +110,13 @@
 
 ### 使用 DSH Desktop 自带的 CLI
 
-**不要**用 npm 全局的旧 `dsh`（例如 `0.1.7`），它不认识 DSH 0.3 的
+**不要**用 npm 全局的旧 `dsh`（例如 `0.1.7`），它不认识 DSH 0.4 的
 plugin/profile 契约。使用桌面安装目录里的 CLI：
 
 ```bat
 set "DSH_CLI=%LOCALAPPDATA%\Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd"
 %DSH_CLI% --version
-:: 应为 0.3.0-rc.4 或 0.3.x 内的更新版本
+:: 应为 0.4.0-rc.2 或 0.4.x 内的更新版本
 ```
 
 修改 profile 前先**完全退出 DSH Desktop**。
@@ -137,7 +138,7 @@ set "DSH_CLI=%LOCALAPPDATA%\Programs\DeepSeek Harness\resources\runtime\cli\bin\
 ### 从 npm 安装（已发布）
 
 ```bat
-%DSH_CLI% plugin --profile desktop add @riverzh/dsh-gitbash@0.4.2
+%DSH_CLI% plugin --profile desktop add @riverzh/dsh-gitbash@0.5.0
 ```
 
 最新版可用 `@riverzh/dsh-gitbash@latest`。
@@ -237,7 +238,7 @@ MSYS2 运行时**无法**在 DSH 的 Windows ACL 沙箱里启动：受限令牌�
 
 | 参数 | 类型 | 必填 | 说明 |
 |---|---|---|---|
-| `description` | string | 模型 schema 必填 | 5–10 个词的清晰描述，显示在 UI；与 DSH 0.3 `tool-bash` 一样，执行/回放接受省略 |
+| `description` | string | 模型 schema 必填 | 5–10 个词的清晰描述，显示在 UI；与官方 `tool-bash` 一样，执行/回放接受省略 |
 | `command` | string | 是 | 以 `bash -c '<command>'` 执行；使用 POSIX 语法 |
 | `timeoutMs` | number | 否 | 正数；由已挂载的 `ctx.shell` 执行器解析（默认 `120000`，上限 `600000`） |
 | `workdir` | string | 否 | 工作目录；相对路径基于会话 cwd |
@@ -310,7 +311,7 @@ justification: "需要写 <路径> 下的构建缓存，因为 ..."
 ```
 
 只有严格更宽的模式才请求用户批准，且只对本次调用生效；请求当前或更弱的模式会保持
-当前模式、不提示。DSH 0.3 中，策略组合未 advertise 的提权字段会返回
+当前模式、不提示。DSH 中策略组合未 advertise 的提权字段会返回
 `ToolArgsError`（`invalid arguments: ...`）。`strict` 下本插件会拒绝
 `workspace-write`，提权目标必须是 `danger-full-access`。
 
@@ -483,7 +484,7 @@ WSL 一律排除：`System32\bash.exe`、`Sysnative`、`WindowsApps`、`\\wsl$`�
 | 现象 | 处理 |
 |---|---|
 | 设置页说没找到 bash | 安装 Git for Windows 或 MSYS2；点 **刷新**；或手填 `<root>\usr\bin\bash.exe`（不要加引号） |
-| 新会话仍有 `pwsh` | 确认 DSH 满足 `^0.3.0-rc.4`、插件在 profile bundles 里、DSH 已重启；看 `%TEMP%\dsh-gitbash.log` 的 `replace:` |
+| 新会话仍有 `pwsh` | 确认 DSH 满足 `^0.4.0-rc.2`、插件在 profile bundles 里、DSH 已重启；看 `%TEMP%\dsh-gitbash.log` 的 `replace:` |
 | 子代理或 Chat 会话没有 bash | 检查 preset/子代理的 tool filter：继承的 `bash` 遵循 `tools.restrict` allow/deny；内置 Chat preset 有意排除终端工具 |
 | Git 会话显示 `MSYSTEM=UCRT64` | 旧 `bin\bash.exe` 路径/旧构建；用自动/刷新；当前构建会归一化到 `usr\bin\bash.exe` |
 | MSYS2 环境不存在 | 在 MSYS2 里安装该环境；profile 只列出 `bin` 存在的环境 |
@@ -530,7 +531,7 @@ WSL 一律排除：`System32\bash.exe`、`Sysnative`、`WindowsApps`、`\\wsl$`�
 
 ## 兼容与升级
 
-- 基线 DSH **0.3.0-rc.4**（`engines.dsh: ^0.3.0-rc.4`）。插件只使用官方服务的
+- 基线 DSH **0.4.0-rc.2**（`engines.dsh: ^0.4.0-rc.2`）。插件只使用官方服务的
   结构性投影（`ctx.tools`、`ctx.systemPrompt`、`ctx.subprocess`、`ctx.jobs`、
   `ctx.sandboxPolicy`、`ctx.shell`、`ctx.shellEnv`、`ctx.workingDirectory`、
   `ctx.approval`、`ctx.configForms` 等），运行时不 import 私有 DSH 包。
@@ -553,6 +554,16 @@ WSL 一律排除：`System32\bash.exe`、`Sysnative`、`WindowsApps`、`\\wsl$`�
   2. `pnpm test`
   3. 改了 `src/` 就 `pnpm build`；提交的 `lib/` 必须与 `src/` 同步
   4. 重启 DSH，硬刷新 Web UI
+- DSH 0.4 job 契约：前台 bash 调用以 `attached: true` 注册；超时后先调用
+  `jobs.detach()` 再读取并提升为后台 job；已结算的前台 job 会被移除。
+  嵌套调用的 sandbox policy 也会传入外层执行 `parent` token，使 PTC 提权继承生效。
+- 2026-12-30 已核对 DSH `0.4.0-rc.2`：阅读了 `v0.4.0-alpha.1`（job detach、
+  Cordis event options、workspace environment/identity）、`v0.4.0-alpha.2`
+  （agent-loop create、workspace-files location、session-stop ids、scroll/transcript
+  slots）、`v0.4.0-alpha.3`（LLM type map）与 `v0.4.0-rc.2`（POSIX 新文件权限）
+  升级指南；直接影响本插件的是 job detach 与 sandbox-policy parent token。
+  workspace-files 指南改的是 RPC 签名，本插件不直接调用它；其 `ctx.fs` 路径适配
+  与兼容检查已通过。
 - 非 Windows 不注册任何行为：`package.json` 声明
   `dsh.bundle.platforms: ["win32"]`（DSH Host 准入），
   `cordis.patch.yml` 再在 `process.platform !== 'win32'` 时禁用 entry。
@@ -574,7 +585,7 @@ Git/MSYS2、审批、沙箱与 UI 证据作为历史保留。
 pnpm install
 pnpm build        # lib/index.js + lib/client.js
 pnpm check        # tsc --noEmit
-pnpm test         # node:test；189 个用例，含真实 Git/MSYS2 与真实 DSH ToolsService 契约
+pnpm test         # node:test；190 个用例，含真实 Git/MSYS2 与真实 DSH ToolsService 契约
 pnpm selftest     # 纯逻辑自测，不需要 DSH（14 项）
 pnpm compatcheck  # 契约字符串核对；需使用满足 engines.node 的 Node
 ```
@@ -615,7 +626,7 @@ pnpm test
 pnpm pack
 ```
 
-npm 包名 `@riverzh/dsh-gitbash`（DSH entry id 仍是 `dsh-gitbash`），`engines.dsh = "^0.3.0-rc.4"`，`engines.node = "^24.22.3 || >=26.13.1"`。
+npm 包名 `@riverzh/dsh-gitbash`（DSH entry id 仍是 `dsh-gitbash`），`engines.dsh = "^0.4.0-rc.2"`，`engines.node = "^24.22.3 || >=26.13.1"`。
 包含 host 入口、client bundle、`lib/`、`src/`、`cordis.patch.yml`、docs 与两份
 README。`dsh.bundle.platforms` 把 bundle 限定在 Windows，非 Windows 的 DSH 在读
 patch 之前就会跳过它。

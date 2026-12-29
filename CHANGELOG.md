@@ -3,6 +3,28 @@
 All notable changes to this project are documented here. One version per
 entry; the Git history is the evidence.
 
+## 0.5.0 — 2026-12-30
+
+### DSH 0.4.0-rc.2 compatibility
+
+- Declare `engines.dsh: ^0.4.0-rc.2`; align `@deepseek-ai/schemastery` to
+  `~3.21.0`, Cordis to `~4.3.0` and the dev DSH contract packages to
+  `0.4.0-rc.2`. On DSH 0.4.0-rc.2 the previous 0.4.2 package was rejected as
+  `incompatible-version` because its range stopped at 0.3.x.
+- Adopt the DSH 0.4 foreground job lifecycle: register foreground jobs with
+  `attached: true`, call `jobs.detach()` before reading a timed-out job, and
+  detach still-running jobs after an aborted/stopped call. Settled foreground
+  jobs still use `remove()`. `JobSpec` now carries the validated `description`.
+- Forward the enclosing PTC execution token (`exec.parent.token`) into
+  `ctx.sandboxPolicy.resolve({ parent })`, so nested bash calls inherit the
+  parent's approved sandbox escalation.
+- Move the `sandboxPermissionsDescription` / `ESCALATION_SCHEMA_FIELDS` contract
+  checks to `dsh-sandbox`, where DSH 0.4 now provides them.
+- Reviewed the installed DSH upgrade guides through `0.4.0-rc.2`; 190 tests
+  (including the new job-natural and PTC parent-token coverage), selftest 14/14
+  and `compatcheck --require` pass. The 0.5.0 tarball hot-reloaded in the
+  upgraded DSH process and a live bash call succeeded.
+
 ## 0.4.2 — 2026-12-26
 
 ### Complete literal priority for new files in single-letter directories

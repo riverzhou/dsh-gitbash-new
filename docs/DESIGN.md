@@ -1,7 +1,7 @@
 # dsh-gitbash 设计文档
 
 > 状态：**已定稿（2026-12-18）**。实现以本文为准；契约改动必须先改本文。
-> 基线：DSH `0.3.0-rc.4`（桌面运行时 + 本地同版本源码 checkout `9e7a095561` 双重核对）。声明范围 `^0.3.0-rc.4`。
+> 基线：DSH `0.4.0-rc.2`（2026-12-30 升级后的桌面运行时与安装包源码双重核对）。声明范围 `^0.4.0-rc.2`。
 
 ---
 
@@ -166,7 +166,7 @@ src/
 
 ---
 
-## 4. 契约（0.3.0-rc.4）
+## 4. 契约（0.4.0-rc.2）
 
 ### 4.1 替换
 
@@ -621,12 +621,15 @@ DSH Web 的 Assistant Markdown 在解析本地图片/文件链接时，会把 au
 
 ## 9. 打包与安装
 
-- npm 包名：`@riverzh/dsh-gitbash`（DSH entry id 仍是 `dsh-gitbash`）；`0.1.0` 是内部实现基线，`0.2.0` 是首个公开发布版本，`0.2.1` 为审计修复版，`0.2.2` 修复 Windows 信号/`PWD` 与设置页浅深色，`0.2.3` 同步 DSH 0.2.2 契约，`0.2.4`/`0.2.5`/`0.2.6` 为三轮审计修复版，`0.2.7` 同步 DSH 0.2.2-rc.3 的错误语义与失败保真，`0.2.8` 为全库审计/回归/截图发布，`0.3.0` 同步 DSH 0.3.0-rc.4（global tools/guidance/React 19/Node 24.22.3/新错误语义/主题与 job exitCode），`0.3.1` 为全量代码/文档/截图审计发布（preset 工具面对账、热 schema、pending 重试、异步 workdir、fail-closed compat、semver/Node 兼容门禁与隐私截图清理），`0.3.2` 曾为 Assistant Markdown Windows shell 链接路径的 client-only 归一修复（`assistant-step` wrapper + `normalizeLinkPath`），`0.3.3` 把同一路径语法扩到 Host `ctx.fs`、`/api/file`、文件工具与 bash `workdir`（含 `~`/`/tmp` 与双根修复），`0.4.0` 删除 client slot/React wrapper 并把全部路径修复收敛到单一 Host 适配器（含文档预览嵌套候选），`0.4.1` 修复单字母相对目录被误当盘符别名、盘符根目录候选归一与 stat 错误吞掉，`0.4.2` 补全“尚待创建的新文件”也按已存在的字面父目录留在 workspace；License 为 `GPL-3.0-only`。
+- npm 包名：`@riverzh/dsh-gitbash`（DSH entry id 仍是 `dsh-gitbash`）；`0.1.0` 是内部实现基线，`0.2.0` 是首个公开发布版本，`0.2.1` 为审计修复版，`0.2.2` 修复 Windows 信号/`PWD` 与设置页浅深色，`0.2.3` 同步 DSH 0.2.2 契约，`0.2.4`/`0.2.5`/`0.2.6` 为三轮审计修复版，`0.2.7` 同步 DSH 0.2.2-rc.3 的错误语义与失败保真，`0.2.8` 为全库审计/回归/截图发布，`0.3.0` 同步 DSH 0.3.0-rc.4（global tools/guidance/React 19/Node 24.22.3/新错误语义/主题与 job exitCode），`0.3.1` 为全量代码/文档/截图审计发布（preset 工具面对账、热 schema、pending 重试、异步 workdir、fail-closed compat、semver/Node 兼容门禁与隐私截图清理），`0.3.2` 曾为 Assistant Markdown Windows shell 链接路径的 client-only 归一修复（`assistant-step` wrapper + `normalizeLinkPath`），`0.3.3` 把同一路径语法扩到 Host `ctx.fs`、`/api/file`、文件工具与 bash `workdir`（含 `~`/`/tmp` 与双根修复），`0.4.0` 删除 client slot/React wrapper 并把全部路径修复收敛到单一 Host 适配器（含文档预览嵌套候选），`0.4.1` 修复单字母相对目录被误当盘符别名、盘符根目录候选归一与 stat 错误吞掉，`0.4.2` 补全“尚待创建的新文件”也按已存在的字面父目录留在 workspace，`0.5.0` 同步 DSH 0.4.0-rc.2（engines/schemastery/Cordis 版本、attached/detach job 生命周期、PTC parent token 继承）；License 为 `GPL-3.0-only`。
 - `package.json`：
   - `"type":"module"`，`main: "lib/index.js"`，`exports: { ".": ..., "./client": ... }`。
   - `"dsh": { "bundle": { "platforms": ["win32"], "patch": "./cordis.patch.yml" }, "client": { "platform": "web" } }`。
-  - `"engines": { "node": "^24.22.3 || >=26.13.1", "dsh": "^0.3.0-rc.4" }`（下界与当前 DSH 精确一致；0.3.x 上界由 caret 约束）。
-  - 依赖：`@deepseek-ai/schemastery`（`~3.20.1`，与 DSH 0.3.0-rc.4 的 runtime 一致）；dev：esbuild/typescript/@types/react 19、react 19、react-dom 19、`semver ^7.8.6`（compatcheck 解析标准范围），以及用于真实契约测试的官方 `dsh-tools`/`dsh-system-prompt`/`dsh-tool-registry-native`/`dsh-scope`/`cordis`（仅测试，不进入运行时依赖）。
+  - `"engines": { "node": "^24.22.3 || >=26.13.1", "dsh": "^0.4.0-rc.2" }`（下界与当前 DSH 精确一致；0.4.x 上界由 caret 约束）。
+  - 依赖：`@deepseek-ai/schemastery`（`~3.21.0`，与 DSH 0.4.0-rc.2 的 runtime 一致）；dev：esbuild/typescript/@types/react 19、react 19、react-dom 19、`semver ^7.8.6`（compatcheck 解析标准范围），以及用于真实契约测试的官方 `dsh-tools`/`dsh-system-prompt`/`dsh-tool-registry-native`/`dsh-scope`（`0.4.0-rc.2`）/`cordis`（`~4.3.0`）（仅测试，不进入运行时依赖）。
+  - DSH 0.4 job 契约：前台 job 以 `attached: true` 注册（隐藏于 `job_list`），超时提升前调用 `jobs.detach()` 再读取，仍运行的取消/停止路径也 `detach()`，已结算前台 job 仍 `remove()`；`JobSpec.description` 携带 bash description。
+  - DSH 0.4 sandbox policy：`resolve({ session, parent? })` 的 `parent` 传嵌套执行的 `ToolExecution.parent.token`，父级提权可继承；本插件仍不声明 `host: 'bound'`，仅本地 Windows。
+  - DSH 0.4 的 `sandboxPermissionsDescription` / `ESCALATION_SCHEMA_FIELDS` 位于 `@deepseek-ai/dsh-sandbox` 的部署 bundle，compatcheck 已改查该处。
 - `cordis.patch.yml`：
   ```yaml
   - insert:
