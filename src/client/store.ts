@@ -105,6 +105,8 @@ export interface RowController {
   discover(): Promise<void>
   /** Validate the saved path or the draft the user is editing. */
   validate(path?: string): Promise<void>
+  /** Discard a draft's in-flight/displayed Test result after the draft changes. */
+  invalidateValidation(): void
   useProfile(profile: BashProfileView): Promise<void>
   resetAuto(): Promise<void>
   refresh(): Promise<void>
@@ -212,6 +214,7 @@ export function createRowController(scope: SettingsScopeLike<RowConfig> | undefi
     assertState(state)
     const snapshot = snapshotOf()
     const fromState = configOf({ bashPath: state.bashPath, msystem: state.msystem, compat: state.compat })
+    const currentNotice = store.getState().notice
     store.setState({
       status: 'ready',
       scopeStatus: snapshot?.status ?? 'unavailable',
@@ -226,7 +229,9 @@ export function createRowController(scope: SettingsScopeLike<RowConfig> | undefi
       capability: state.capability,
       ...(state.lastReplace !== undefined ? { lastReplace: state.lastReplace } : { lastReplace: undefined }),
       // A fresh problem invalidates an older success notice.
-      ...(state.problem !== undefined ? { notice: undefined } : {}),
+      // A validated unsaved draft is still valid even when the saved profile
+      // has a problem; shouldShowNotice() intentionally keeps that one notice.
+      ...(state.problem !== undefined && currentNotice !== NOTICE_VERSION_OK_UNSAVED ? { notice: undefined } : {}),
     })
   }
 
@@ -267,6 +272,14 @@ export function createRowController(scope: SettingsScopeLike<RowConfig> | undefi
           ...next !== undefined ? { config: next } : {},
           ...changed ? { notice: undefined } : {},
         })
+        // A config publication can come from another tab/window. Refresh the
+        // host-derived effective profile, problem and candidates when the
+        // saved value actually changed. A local save refreshes once itself
+        // after mutate() settles, so do not duplicate that /state request.
+        if (changed) {
+          invalidateValidation()
+          if (pendingSaves === 0) void refresh()
+        }
       }
       sync()
       try {
@@ -379,17 +392,17 @@ export function createRowController(scope: SettingsScopeLike<RowConfig> | undefi
         ? config.bashPath
         : store.getState().effective?.path ?? ''
     // Compare with the same separator/case normalization the selector uses.
-    // In auto mode the effective path is the configured one, not a draft.
     const normalize = (value: string): string => value.replaceAll('/', '\\').toLowerCase()
-    const configuredPath = config.bashPath.length > 0
-      ? config.bashPath
-      : store.getState().effective?.path ?? ''
-    const saved = normalize(path) === normalize(configuredPath)
-    // Apply always resets msystem to auto when it saves a manual path; Test must
-    // do the same for a draft, or a cross-family draft reports a false failure.
-    const msystemForTest = saved ? config.msystem : 'auto'
+    const configuredPath = config.bashPath
+    // Empty draft in auto mode validates the resolved effective path under
+    // msystem=auto. An explicitly typed path is an unsaved draft even when it
+    // happens to equal the auto-discovered path. Apply always resets msystem
+    // to auto when saving a manual path; Test must do the same for a draft.
+    const autoTest = config.bashPath.length === 0 && draft.length === 0
+    const savedForResult = autoTest || (configuredPath.length > 0 && normalize(path) === normalize(configuredPath))
+    const msystemForResult = savedForResult ? (autoTest ? 'auto' : config.msystem) : 'auto'
     try {
-      const result = await fetchValidate(path, msystemForTest)
+      const result = await fetchValidate(path, msystemForResult)
       if (disposed || sequence !== validateSequence) return
       if (typeof result !== 'object' || result === null) throw new Error('unexpected /validate response')
       const hasProblem = result.problem !== undefined
@@ -401,7 +414,7 @@ export function createRowController(scope: SettingsScopeLike<RowConfig> | undefi
         store.setState({
           validating: false,
           error: result.problem,
-          ...saved ? { effective: undefined } : {},
+          ...savedForResult ? { effective: undefined } : {},
         })
       } else {
         if (!isProfile(result.profile) || result.profile.valid !== true) {
@@ -409,8 +422,8 @@ export function createRowController(scope: SettingsScopeLike<RowConfig> | undefi
         }
         store.setState({
           validating: false,
-          ...saved ? { effective: result.profile, problem: undefined } : {},
-          notice: saved ? NOTICE_VERSION_OK : NOTICE_VERSION_OK_UNSAVED,
+          ...savedForResult ? { effective: result.profile, problem: undefined } : {},
+          notice: savedForResult ? NOTICE_VERSION_OK : NOTICE_VERSION_OK_UNSAVED,
         })
       }
     } catch (error) {
@@ -428,12 +441,28 @@ export function createRowController(scope: SettingsScopeLike<RowConfig> | undefi
     await setConfig({ bashPath: '', msystem: 'auto' })
   }
 
+  const invalidateValidation = (): void => {
+    // A result belongs to the draft text it was requested for. Cancel the
+    // sequence even if the request is still in flight.
+    validateSequence += 1
+    const wasValidateError = errorOwner === 'validate'
+    if (wasValidateError) errorOwner = undefined
+    const current = store.getState()
+    const validationNotice = current.notice === NOTICE_VERSION_OK || current.notice === NOTICE_VERSION_OK_UNSAVED
+    store.setState({
+      ...current.validating ? { validating: false } : {},
+      ...wasValidateError ? { error: undefined } : {},
+      ...validationNotice ? { notice: undefined } : {},
+    })
+  }
+
   return {
     store,
     start,
     setConfig,
     discover,
     validate,
+    invalidateValidation,
     useProfile,
     resetAuto,
     refresh,

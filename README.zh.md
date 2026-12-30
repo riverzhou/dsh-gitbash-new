@@ -8,7 +8,7 @@
 
 本文是完整使用手册：安装、日常用法、安全边界、设置、排障与开发。
 
-> **基线 DSH：0.4.0-rc.2（`^0.4.0-rc.2`），插件 0.5.0。** 仅 Windows 10/11。插件在
+> **基线 DSH：0.4.0-rc.2（`^0.4.0-rc.2`），插件 0.5.1。** 仅 Windows 10/11。插件在
 > 插件作用域注册一个带工具自有 guidance 的 `bash`，并对每个 agent 的实际可见工具面
 > 对账：有终端的 preset 隐藏 `pwsh`，没有终端的 preset 显式拒绝继承来的 `bash`。
 > preset 切换、设置更改和 pending agent 会自动重新同步。
@@ -79,12 +79,14 @@
 - **显式安全**：绝不静默放宽权限——`workspace-write` 下以完全访问运行并在结果里
   标注 `[compat: ...]`，`read-only` 拒绝，`strict` 只允许 `danger-full-access`。
   详见[安全边界](#安全边界先读)。
-- **已在 DSH 0.4.0-rc.2 / 插件 0.5.0 验证**：190 个单元/集成用例（含真实
+- **已在 DSH 0.4.0-rc.2 / 插件 0.5.1 验证**：205 个单元/集成用例（含真实
   `ToolsService` 限制与动态 schema 契约、真实 React 19 渲染、apply 装配与
   环境凭据 scrub canary、job detach/PTC parent token 覆盖）、`selftest` 14 项、
-  compatcheck 对 DSH 0.4.0-rc.2 通过。升级后的 desktop profile 热重载插件 0.5.0，
-  并在同一 DSH 进程中真实执行了一次 bash 调用。更早的 0.3.x 隔离 profile、
-  Git/MSYS2 与 Chromium 证据保留在 [docs/SMOKE.md](docs/SMOKE.md)。
+  compatcheck 对 DSH 0.4.0-rc.2 的 17 组契约通过。隔离 DSH 0.4.0-rc.2
+  profile 安装打包的 0.5.1 tarball 后真实执行了 bash 调用，并重拍了 6 张当前
+  设置截图；升级后的 desktop profile 此前热重载插件 0.5.0，并在同一 DSH
+  进程中真实执行了一次 bash 调用。更早的 0.3.x 隔离 profile、Git/MSYS2 与
+  Chromium 证据保留在 [docs/SMOKE.md](docs/SMOKE.md)。
 
 ---
 
@@ -138,7 +140,7 @@ set "DSH_CLI=%LOCALAPPDATA%\Programs\DeepSeek Harness\resources\runtime\cli\bin\
 ### 从 npm 安装（已发布）
 
 ```bat
-%DSH_CLI% plugin --profile desktop add @riverzh/dsh-gitbash@0.5.0
+%DSH_CLI% plugin --profile desktop add @riverzh/dsh-gitbash@0.5.1
 ```
 
 最新版可用 `@riverzh/dsh-gitbash@latest`。
@@ -185,20 +187,20 @@ set "DSH_CLI=%LOCALAPPDATA%\Programs\DeepSeek Harness\resources\runtime\cli\bin\
    *“用 bash 打印 shell、cwd 和 git status。”*
 6. 确认模型调用的是 `bash`（不是 `pwsh`），结果的 cwd 正确。
 
-DSH `0.3.0-rc.4` + 插件 0.3.1 的设置行（2026-12-18），在隔离 profile 中用真实
-headless Chromium 截取并只裁剪设置弹层（不含侧边栏/账号数据）。英文 README 对应
-English UI 截图；这里是中文 UI：
+DSH `0.4.0-rc.2` + 插件 0.5.1 的设置行（2026-12-30），在隔离 profile 中用真实
+headless Chromium 截取并只裁剪设置弹层（包含弹层自身左侧导航；不含会话侧边栏、
+账号名、手机号或工作区列表）。英文 README 对应 English UI 截图；这里是中文 UI：
 
-![设置行，浅色，中文](docs/images/settings-row-0.3.1-zh-light.png)
-![设置行，深色，中文](docs/images/settings-row-0.3.1-zh-dark.png)
-![高级与诊断展开，中文](docs/images/settings-row-0.3.1-zh-advanced.png)
+![设置行，浅色，中文](docs/images/settings-row-0.5.1-zh-light.png)
+![设置行，深色，中文](docs/images/settings-row-0.5.1-zh-dark.png)
+![高级与诊断展开，中文](docs/images/settings-row-0.5.1-zh-advanced.png)
 
 Shell、兼容模式和 MSYS2 环境控件使用当前 DSH 的文本/surface token
 （`--dsw-alias-label-primary`、`--dsw-alias-bg-layer-1/2`、
 `--dsw-alias-border-l2`、`--dsw-alias-state-error-primary`）。英文版对应
-`docs/images/settings-row-0.3.1-en-{light,dark,advanced}.png`。0.3.1 从**当前树**
-与 0.3.1 npm 包移除了 12 张旧截图（8 张含账号/工作区隐私，4 张界面过期，其中 1 张是 0.3.0 截图）；
-旧提交与已发布的 0.2.x npm 包仍含它们（未做历史重写或 unpublish）。历史实测文字
+`docs/images/settings-row-0.5.1-en-{light,dark,advanced}.png`。12 张旧截图
+（8 张含账号/工作区隐私，4 张界面过期，其中 1 张是 0.3.0 截图）已从**当前树**
+与当前包移除；旧提交、旧 tag 与历史 npm 包仍含它们（未做历史重写或 unpublish）。历史实测文字
 仍保留在 SMOKE。
 
 ---
@@ -323,7 +325,7 @@ justification: "需要写 <路径> 下的构建缓存，因为 ..."
   再注册一个绕过过滤的 bash。替换前会检查该 agent 实际可见的工具：有 `pwsh`
   或 PTC `run_code` 才隐藏 `pwsh` 并遮蔽其提示词；没有终端工具的 preset（内置
   `chat` 或自定义 Web-only）会显式 `deny:['bash']`，切换 preset 后重新分类。
-- 子代理在自己的会话里执行 bash；父会话收到子智能体卡片/通知，DSH 0.3 的
+- 子代理在自己的会话里执行 bash；父会话收到子智能体卡片/通知，DSH 的
   **Session 面板**显示子代理入口。点“查看子智能体”可进入子会话。
 - PTC（`run_code`）看到同一个 `bash` 工具；插件提供 presenter 与
   `presentationMeta.cwd`。Web UI 从工具名、参数、结果标记和 `meta.cwd` 反推
@@ -456,7 +458,7 @@ WSL 一律排除：`System32\bash.exe`、`Sysnative`、`WindowsApps`、`\\wsl$`�
 ### 跑长时间服务
 
 让模型用 `run_in_background: true` 启动，之后用 `job_output` 收日志、用
-`job_kill` 停止。DSH 0.3 的 **Session 面板**显示后台任务与子智能体条目。
+`job_kill` 停止。DSH 的 **Session 面板**显示后台任务与子智能体条目。
 
 ### 使用 MSYS2 工具链
 
@@ -468,7 +470,7 @@ WSL 一律排除：`System32\bash.exe`、`Sysnative`、`WindowsApps`、`\\wsl$`�
 ### 让子智能体干活
 
 让父会话用 `subagent` 派一个子任务，子任务里用 bash 执行命令。工具过滤允许时，
-子代理继承插件作用域的同一个 `bash`；父会话收到子代理报告，DSH 0.3 的
+子代理继承插件作用域的同一个 `bash`；父会话收到子代理报告，DSH 的
 **Session 面板**显示子智能体入口。点“查看子智能体”可看子会话。
 
 ### 修“Git 会话显示 UCRT64”
@@ -483,7 +485,7 @@ WSL 一律排除：`System32\bash.exe`、`Sysnative`、`WindowsApps`、`\\wsl$`�
 
 | 现象 | 处理 |
 |---|---|
-| 设置页说没找到 bash | 安装 Git for Windows 或 MSYS2；点 **刷新**；或手填 `<root>\usr\bin\bash.exe`（不要加引号） |
+| 设置页说没找到 bash | 安装 Git for Windows 或 MSYS2；点 **刷新**；或手填 `<root>\usr\bin\bash.exe`（成对引号会被剥离） |
 | 新会话仍有 `pwsh` | 确认 DSH 满足 `^0.4.0-rc.2`、插件在 profile bundles 里、DSH 已重启；看 `%TEMP%\dsh-gitbash.log` 的 `replace:` |
 | 子代理或 Chat 会话没有 bash | 检查 preset/子代理的 tool filter：继承的 `bash` 遵循 `tools.restrict` allow/deny；内置 Chat preset 有意排除终端工具 |
 | Git 会话显示 `MSYSTEM=UCRT64` | 旧 `bin\bash.exe` 路径/旧构建；用自动/刷新；当前构建会归一化到 `usr\bin\bash.exe` |
@@ -515,7 +517,8 @@ WSL 一律排除：`System32\bash.exe`、`Sysnative`、`WindowsApps`、`\\wsl$`�
   子智能体卡片的最终依据。
 - **契约核对**：`pnpm compatcheck` 读取已安装运行时版本/manifest、核对
   `engines.dsh` 范围、Node 与 schemastery 是否和 DSH 一致，并对比部署的官方
-  Host / Client 包的全部 `lib/*.js` chunk 与本插件依赖的字符串，含 DSH 0.3 的
+  Host / Client 包的全部 `lib/*.js` chunk 与本插件依赖的字符串（17 组，含
+  `dsh-jobs-local` 的 `attached`/`detach` 生命周期），含 DSH 的
   `ToolArgsError` / `ToolContextUnavailableError` / `SandboxEscalationError` /
   `WorkingDirectoryError` / `ShellEnvError` 消息、`JobError` /
   `SubprocessError` code 列表，以及当前主题 token。脚本用标准 `semver` 解析
@@ -585,7 +588,7 @@ Git/MSYS2、审批、沙箱与 UI 证据作为历史保留。
 pnpm install
 pnpm build        # lib/index.js + lib/client.js
 pnpm check        # tsc --noEmit
-pnpm test         # node:test；190 个用例，含真实 Git/MSYS2 与真实 DSH ToolsService 契约
+pnpm test         # node:test；205 个用例，含真实 Git/MSYS2 与真实 DSH ToolsService 契约
 pnpm selftest     # 纯逻辑自测，不需要 DSH（14 项）
 pnpm compatcheck  # 契约字符串核对；需使用满足 engines.node 的 Node
 ```

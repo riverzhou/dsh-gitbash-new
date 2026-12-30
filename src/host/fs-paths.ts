@@ -165,6 +165,20 @@ export function installFsPathCompat(ctx: HostContextLike): () => void {
       return await exists(parentTarget, signal)
     }
 
+    /** Does the literal parent of an already-normalized absolute path exist? */
+    const absoluteLiteralParentExists = async (
+      path: string,
+      opts: { cwd?: string; signal?: AbortSignal } | undefined,
+    ): Promise<boolean> => {
+      const parent = dirnamePath(path)
+      const parentTarget = await originalResolve.call(
+        raw,
+        parent,
+        opts?.signal === undefined ? undefined : { signal: opts.signal },
+      )
+      return await exists(parentTarget, opts?.signal)
+    }
+
     const wrappedResolve: FileSystemPathsLike['resolve'] = async (path, opts) => {
       const cwd = typeof opts?.cwd === 'string' ? opts.cwd : undefined
       rememberRoot(cwd)
@@ -195,6 +209,20 @@ export function installFsPathCompat(ctx: HostContextLike): () => void {
         // Same rule as above: an unreadable literal is still the literal path.
       }
       if (literalExists) return literalTarget
+      // The path may be a workspace-prefixed alias candidate, e.g.
+      // `<root>/A/new.txt` for a literal `<root>/A` directory. A new file in
+      // an existing literal parent must stay literal just like the relative
+      // `A/new.txt` case above; only else may a different drive win.
+      if (WINDOWS_DRIVE_PATH.test(normalized)) {
+        let parentExists = true
+        try {
+          parentExists = await absoluteLiteralParentExists(normalized, opts)
+        } catch (error) {
+          if (opts?.signal?.aborted === true) throw error
+          // As above: an unreadable literal parent is not proof of absence.
+        }
+        if (parentExists) return literalTarget
+      }
       for (const candidate of candidates) {
         try {
           const target = await originalResolve.call(raw, candidate, opts)
@@ -221,7 +249,21 @@ export function installFsPathCompat(ctx: HostContextLike): () => void {
       }
       const result = await originalLstat.call(raw, normalized, opts, signal)
       if (result !== undefined) return result
-      for (const candidate of candidatesFor(normalized, cwd)) {
+      const candidates = candidatesFor(normalized, cwd)
+      if (candidates.length === 0) return undefined
+      if (WINDOWS_DRIVE_PATH.test(normalized)) {
+        let parentExists = true
+        try {
+          parentExists = await absoluteLiteralParentExists(normalized, {
+            ...opts,
+            ...signal === undefined ? {} : { signal },
+          })
+        } catch (error) {
+          if (signal?.aborted === true) throw error
+        }
+        if (parentExists) return undefined
+      }
+      for (const candidate of candidates) {
         try {
           const found = await originalLstat.call(raw, candidate, opts, signal)
           if (found !== undefined) return found

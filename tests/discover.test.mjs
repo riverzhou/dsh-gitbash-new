@@ -35,6 +35,10 @@ test('install roots derive from both Git and MSYS2 layouts', () => {
   assert.equal(deriveRootFromGit('C:\\msys64\\ucrt64\\bin\\git.exe'), 'C:\\msys64')
   assert.equal(deriveRootFromGit('C:\\msys64\\clang64\\bin\\git.exe'), 'C:\\msys64')
   assert.equal(deriveRootFromGit('C:\\msys64\\usr\\bin\\git.exe'), 'C:\\msys64')
+  assert.equal(deriveRootFromBash('D:\\usr\\bin\\bash.exe'), 'D:\\')
+  assert.equal(deriveRootFromBash('D:\\ucrt64\\bin\\bash.exe'), 'D:\\')
+  assert.equal(deriveRootFromGit('D:\\cmd\\git.exe'), 'D:\\')
+  assert.equal(deriveRootFromGit('D:\\mingw64\\bin\\git.exe'), 'D:\\')
 })
 
 test('bash version parsing', () => {
@@ -72,6 +76,16 @@ test('Git for Windows root produces one MINGW64 profile', t => {
   assert.equal(fromBin.profile?.path, join(root, 'usr', 'bin', 'bash.exe'))
   const quoted = profileFromPath(`"${join(root, 'bin', 'bash.exe')}"`, 'auto')
   assert.equal(quoted.profile?.path, join(root, 'usr', 'bin', 'bash.exe'))
+})
+
+test('automatic discovery requires an install marker while a manual path is still accepted', t => {
+  const root = tmp('unmarked')
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  touch(join(root, 'bin', 'bash.exe'))
+  assert.deepEqual(profilesForRoot(root), [])
+  const manual = profileFromPath(join(root, 'bin', 'bash.exe'), 'auto')
+  assert.equal(manual.profile?.valid, true)
+  assert.equal(manual.profile?.flavor, 'git')
 })
 
 test('MSYS2 root enumerates environments and picks UCRT64 by default', t => {

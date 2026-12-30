@@ -178,12 +178,14 @@ export function registerGlobalBash(options: {
   const { host, settings, cache } = options
   let release: (() => void) | undefined
   let fallbackTool: ToolDefinitionLike | undefined
+  let installedOn: unknown
   let disposed = false
 
   const withdraw = (reason: string): void => {
     const old = release
     if (old === undefined) return
     release = undefined
+    installedOn = undefined
     old()
     diag(`replace: global bash tool unregistered (${reason})`)
   }
@@ -213,8 +215,15 @@ export function registerGlobalBash(options: {
       // A live registration is only reusable while the required services are
       // still present. Checked above on every call, so a removed subprocess or
       // sandboxPolicy withdraws the stale tool instead of advertising a
-      // guaranteed-failing bash.
-      if (release !== undefined) return { installed: true }
+      // guaranteed-failing bash. Cordis `ctx.get('tools')` returns a fresh
+      // proxy, so compare the raw service behind `cordis.original`: a replaced
+      // ToolsService must receive its own registration, not inherit the old
+      // service's effect.
+      const toolsIdentity = serviceIdentity(tools)
+      if (release !== undefined) {
+        if (installedOn === toolsIdentity) return { installed: true }
+        withdraw('ctx.tools service was replaced')
+      }
       const base = createBashTool(built.runtime)
       fallbackTool = base
 
@@ -261,6 +270,7 @@ export function registerGlobalBash(options: {
         const disposer = tools.register(tool)
         if (typeof disposer !== 'function') return { installed: false, reason: 'ctx.tools.register returned no disposer' }
         release = once(disposer)
+        installedOn = toolsIdentity
       } catch (error) {
         return { installed: false, reason: `ctx.tools.register failed: ${messageOf(error)}` }
       }
@@ -278,6 +288,7 @@ export function registerGlobalBash(options: {
     disposed = true
     const current = release
     release = undefined
+    installedOn = undefined
     current?.()
   }
   return { ensure, dispose }
@@ -666,6 +677,13 @@ function once(release: () => void): () => void {
 /** One-line error text. */
 function messageOf(error: unknown): string {
   return error instanceof Error && error.message.length > 0 ? error.message : String(error)
+}
+
+/** Identity of the raw Cordis service behind a possibly fresh traceable proxy. */
+function serviceIdentity(value: unknown): unknown {
+  if (typeof value !== 'object' || value === null) return value
+  const original = (value as Record<PropertyKey, unknown>)[Symbol.for('cordis.original')]
+  return original === undefined ? value : original
 }
 
 /** Re-export for tests. */

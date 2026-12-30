@@ -4,6 +4,7 @@
  * Offsets are string indices (ASCII test payloads only).
  */
 import { spawn, spawnSync } from 'node:child_process'
+import { win32 } from 'node:path'
 
 /** Mirrors DSH's SENSITIVE_ENV_PATTERN and DSH_* scrub for the test provider. */
 const SENSITIVE_ENV_PATTERN = /KEY|PASSWORD|SECRET|TOKEN/i
@@ -64,10 +65,22 @@ export function createRealSubprocess() {
         // provider's job-object termination and keeps timeout tests honest.
         if (process.platform === 'win32' && child.pid !== undefined) {
           try {
-            spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], {
+            const systemRoot = process.env.SystemRoot ?? process.env.windir ?? 'C:\\Windows'
+            const taskkill = win32.join(systemRoot, 'System32', 'taskkill.exe')
+            const env = {
+              SystemRoot: systemRoot,
+              SystemDrive: process.env.SystemDrive ?? systemRoot.slice(0, 2),
+              WINDIR: systemRoot,
+              PATH: process.env.PATH ?? process.env.Path ?? win32.join(systemRoot, 'System32'),
+              PATHEXT: process.env.PATHEXT ?? '.COM;.EXE;.BAT;.CMD',
+              ...process.env.TEMP !== undefined ? { TEMP: process.env.TEMP } : {},
+              ...process.env.TMP !== undefined ? { TMP: process.env.TMP } : {},
+            }
+            spawnSync(taskkill, ['/pid', String(child.pid), '/T', '/F'], {
               windowsHide: true,
               stdio: 'ignore',
               timeout: 2000,
+              env,
             })
           } catch { /* fall through to kill */ }
         }

@@ -1,4 +1,4 @@
-# 真机冒烟记录 — 2026-10-18（0.2.1-rc.2）/ 2026-11-06（0.2.2-rc.1；0.2.4/0.2.5/0.2.6 审计回归）/ 2026-11-14（0.2.2-rc.3 同步复验）/ 2026-12-18（DSH 0.3.0-rc.4 同步与 0.3.1 审计复验）
+# 真机冒烟记录 — 2026-10-18（0.2.1-rc.2）/ 2026-11-06（0.2.2-rc.1；0.2.4/0.2.5/0.2.6 审计回归）/ 2026-11-14（0.2.2-rc.3 同步复验）/ 2026-12-18（DSH 0.3.0-rc.4 同步与 0.3.1 审计复验）/ 2026-12-30（DSH 0.4.0-rc.2：0.5.0 升级与 0.5.1 全量审计）
 
 > 目标：在**真实的 DSH** 里验证插件加载、设置路由、per-agent 替换、
 > 模型工具目录、bash 执行与 `meta.cwd`。不是单元测试的替代品；可复跑。
@@ -7,7 +7,8 @@
 > 另有部分界面文案已过期；为发布隐私与事实一致性，历史截图全部从**当前树**
 > 和 0.3.1 npm 包移除。**旧提交、旧 tags 与已发布的 0.2.x npm 包仍含这些文件**；
 > 本次未重写 Git 历史、未 force-push、未 unpublish。本文保留对应的实测文字记录；
-> 当前 0.3.1 截图见文末并只使用隔离 profile（无账号信息）。
+> 当前 0.5.1 截图见文末并只使用隔离 profile（无账号信息）；0.3.1 旧截图已从
+> 当前树和当前包移除，仍保留其历史实测文字记录。
 
 ## 环境
 
@@ -949,3 +950,109 @@ validate、overlap save、state shape、notice 可见性等；总计数 178。
 
 测试服务（port 56157）、headless Chrome（port 56158）、临时 probe、隔离
 profile 和复制的凭据在收尾时全部停止并删除；桌面 profile 未改动。
+
+---
+
+## 0.4.0-rc.2 升级与 0.5.1 全量审计（2026-12-30）
+
+> 历史记录：0.5.0 的 DSH 0.4.0-rc.2 兼容修复与 0.5.1 的全量审计修复分开保留。
+> 本节只记录本轮实测；不把未重跑项写成通过。
+
+### 0.5.0 升级复验（历史）
+
+- 本机 DSH Desktop 从 0.3.x 升至 **0.4.0-rc.2** 后，已安装的插件 0.4.2 因
+  `engines.dsh: ^0.3.0-rc.4` 被判定 `incompatible-version`；0.5.0 将范围改为
+  `^0.4.0-rc.2`，并对齐 `schemastery ~3.21.0`、Cordis `~4.3.0` 和 DSH 契约测试包。
+- 0.5.0 门禁为 190/190 测试、selftest 14/14、`compatcheck --require` 对
+  DSH 0.4.0-rc.2 通过；升级指南中只有 job `attached/detach`、PTC parent token
+  与 sandbox schema token 迁移直接影响本插件。
+- 打包后的 0.5.0 tarball 安装到 desktop profile 并热重载（日志
+  `apply: pid=16712`、`replace: registered global bash tool`、`global bash tool ready`），
+  同进程真实 `bash` 调用输出正确；真实超时请求（`timeoutMs: 100`）被提升为 job
+  `bash-2961099eee4c4de8`，完成后 `exit code: 0`，包含 `promoted-live` / `done`。
+- 发布后 desktop profile 改从 npm 安装 0.5.0。
+
+### 0.5.1 审计修复闭环
+
+多路只读审计（host、client/打包、文档/测试）及修复后复审围绕 0.4.0-rc.2 基线
+发现并修复：
+
+- **路径/发现**：绝对路径 `<workspace>\A\new.txt` 在字面父目录 `A` 存在时保持
+  字面路径（即使 `A:\new.txt` 存在）；盘符根安装推导为 `D:\` 而非 `D:`；自动发现
+  要求 Git/MSYS2/Cygwin 真实 marker 且 `where.exe` 只查 PATH，手填路径仍可用。
+- **环境/服务**：增加 MSYS2 环境家族变量 tombstone；拒绝未映射 POSIX session cwd；
+  ToolsService 实例替换后重新注册 bash（用 raw Cordis 身份比较）；agentless 调用
+  采用 shell 默认 workdir；promoted presenter 接受分数毫秒 timeout；stopJob 使用
+  本次解析的 timeoutMs。
+- **客户端**：初始 `/state` 加载中禁用控件；改草稿使旧 Test 失效；未保存草稿的
+  notice 跨刷新保留；跨窗口配置变化触发 refresh；自动模式路径不再被误判为已保存。
+- **测试/门禁**：205 个测试（新增真实 ToolsService 复验、jobs 顺序与 abort
+  detach、stale `/validate`/`/discover`、客户端竞态、executor 启动失败签名、
+  render stopped、MSYS gcc 真 skip、PWD 精确两行等）；`compatcheck` 扩为 17 组
+  （新增 `dsh-jobs-local`、slots renderer、locale、React page seed、parent token）
+  并把版本/环境失败与契约漂移分开提示；测试 helper 的 `taskkill` 也改为绝对路径。
+
+### 门禁（2026-12-30）
+
+| 命令 | 结果 |
+|---|---|
+| `pnpm install --frozen-lockfile` | ✅ lockfile 与供应链策略通过（系统 Node 24.21.0 仅 engine warning） |
+| DSH Node 24.22.3 `--test tests/*.test.mjs` | ✅ **205/205**，0 skipped |
+| 系统 Node 24.21.0 `pnpm test` | ✅ **205/205**（pretest 重新构建 `lib/`） |
+| DSH Node `scripts/selftest.mjs` | ✅ selftest ok（14 项） |
+| DSH Node `scripts/compatcheck.mjs --require` | ✅ **17 组** + manifest/Node/schemastery，`dsh runtime 0.4.0-rc.2 (range ^0.4.0-rc.2)` |
+| 系统 Node `scripts/compatcheck.mjs --require` | ✅ 按设计 exit 1；明确提示环境/Node 不满足，而非误报契约漂移 |
+| `npm pack --pack-destination .tmp` | ✅ `riverzh-dsh-gitbash-0.5.1.tgz`，42 个文件，shasum `132697eb18c1d93c1ecd9763c8d40cacd8d69420`；含新 6 张截图、无 tests/凭据 |
+
+### 真实 DSH 0.4.0-rc.2 设置 UI 与截图（插件 0.5.1）
+
+- 环境：Windows 10 19045；DSH Desktop `0.4.0-rc.2`；DSH 自带 Node `v24.22.3`；
+  Chrome headless + CDP（隔离 user-data）；DSH 隔离 `DSH_HOME` 从 web 模板创建
+  `gitbash-audit` profile，并用 `link:D:/GitHub/dsh-gitbash-new` 安装。
+- 启动独立端口 `56157`，真实打开 `设置 → 通用设置`；页面 DOM 显示
+  `当前版本：0.4.0-rc.2`，插件行标题、Git for Windows 徽章、Shell/兼容下拉、
+  红字兼容警告与 `高级与诊断` 均存在。实际通过 UI 切换中文/English、浅色/深色、
+  展开高级诊断；所有截图只裁剪 `[role=dialog]` 为 **824×800**。
+- 截图包含设置弹层自身的左侧导航（设置/账号与余额/通用设置/模型/AI preset/远程连接），
+  **不含**会话主侧边栏、账号名、手机号、余额、工作区列表；页面曾出现账号名但只
+  在弹层之外，裁剪后不包含。
+- 6 张图（与 README/AGENTS/DESIGN 引用一致）：
+
+| 语言 | 浅色 | 深色 | 高级与诊断（深色） |
+|---|---|---|---|
+| 中文 | `docs/images/settings-row-0.5.1-zh-light.png` | `docs/images/settings-row-0.5.1-zh-dark.png` | `docs/images/settings-row-0.5.1-zh-advanced.png` |
+| English | `docs/images/settings-row-0.5.1-en-light.png` | `docs/images/settings-row-0.5.1-en-dark.png` | `docs/images/settings-row-0.5.1-en-advanced.png` |
+
+### 发布 tarball 实装（非 link）与真实 bash
+
+用 `npm pack` 的 0.5.1 tarball 新建隔离 `DSH_HOME=.tmp/release-home`，从 web
+模板创建 `gitbash-release` profile，`dsh plugin --profile gitbash-release add
+<tarball>` 安装（profile 记录 `file:...0.5.1.tgz`，安装树版本 0.5.1）。独立端口
+`56162` 启动，挂只在隔离运行中生效的临时 probe（位于 `.tmp/probe-dir`，不进包）：
+
+- 桌面 UI 打开并完成认证后 `/api/dsh-gitbash/state`（POST）返回 200：
+  `ok=true`、`effective=git|c:\program files\git|MINGW64`、7 个 candidates、
+  `capability={supported:true, shellSandboxMode:'workspace-write', backgroundJobs:true, bashAvailable:true}`；
+  初始 apply 在 tools 服务尚未就绪时进入 pending，`/state`/agent 同步后日志出现
+  `replace: registered global bash tool` 与 `replace: applied agent=session-...`，
+  证明懒重试生效。
+- probe 在真实 DSH `agent/created` 后用 `ctx.tools.get('bash', agent)` 调用：
+  `hasBash=true`、`hasPwsh=false`；结果 `kind=foreground`、`exitCode=3`、
+  `signal=null`、`timedOut=false`、`aborted=false`、`timeoutMs=10000`、
+  `stdout.text="PROBE051_OK\nMSYSTEM=MINGW64\n/c/Users/River/Documents/deepseek-harness/default-workspace\n"`、
+  `stderr.text=""`、`sandbox={mode:'danger-full-access',denied:false}`、
+  `compat=true`、`sessionMode='workspace-write'`、`cwd='C:\Users\River\Documents\deepseek-harness\default-workspace'`。
+- `pid=16136` 为本次隔离 DSH 进程；以上调用经真实 DSH 工具面与插件 0.5.1 安装树，
+  不是单元测试 fake。
+
+### 0.5.1 未覆盖（如实）
+
+- 未在 0.5.1 上重跑 MSYS2 真机执行、子智能体、审批弹窗、read-only/strict UI、
+  原生 select 展开截图、远端 execution host；这些由单测/真实契约测试或明确历史
+  记录覆盖，不记作 0.5.1 真机通过。
+- 未完成模型 assistant 文本回合（provider 未在本轮用于对话）；真实工具调用由
+  隔离 probe 经宿主 `ctx.tools.get('bash', agent).execute` 驱动，不代表模型回复成功。
+- `ctx.fs` 绝对路径字面父目录修复由真实 Cordis 代理单测覆盖；本轮未在真实 DSH
+  UI 中逐项操作文件创建/预览验证。
+- 收尾：56157/56158/56160/56161/56162/56163 的 DSH/Chrome 进程已停止；隔离
+  `DSH_HOME`、复制的 `.credentials.yaml`、probe 与 Chrome user-data 已删除。

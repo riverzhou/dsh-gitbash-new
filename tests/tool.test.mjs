@@ -28,12 +28,15 @@ function createFakeJobs(mode) {
   const registry = {
     calls: [],
     detachCalls: [],
+    events: [],
     start(spec) {
+      registry.events.push('start')
       registry.calls.push(spec)
       hooks = spec.run({ id: 'bash-test', append() {}, updateProgress() {} })
       return 'bash-test'
     },
     async wait() {
+      registry.events.push('wait')
       if (mode === 'promote') {
         await new Promise(resolve => setTimeout(resolve, 20))
         return view('running')
@@ -42,11 +45,12 @@ function createFakeJobs(mode) {
       return view(outcome.status === 'failed' ? 'failed' : 'completed', outcome.detail)
     },
     read() {
+      registry.events.push('read')
       return { chunks: [{ at: 0, text: 'partial\n', channel: 'stdout' }], lossy: false, job: view('running') }
     },
-    kill() { return 'requested' },
-    detach(...args) { registry.detachCalls.push(args) },
-    remove() {},
+    kill() { registry.events.push('kill'); return 'requested' },
+    detach(...args) { registry.events.push('detach'); registry.detachCalls.push(args) },
+    remove() { registry.events.push('remove') },
     hooks: () => hooks,
   }
   return registry
@@ -127,6 +131,30 @@ test('foreground execution uses the mounted shell executor resolved timeout and 
   assert.equal(requests[0].onExpiry, 'kill')
   assert.equal(subprocess.calls[0].stdio.stdout.maxBytes, 1234)
   assert.equal(subprocess.calls[0].stdio.stderr.maxBytes, 1234)
+})
+
+test('agentless calls use the mounted shell executor default workdir', async () => {
+  const requests = []
+  const subprocess = createFakeSubprocess({ stdout: 'limited\n' })
+  const shell = {
+    sandboxMode: 'workspace-write',
+    resolve(request) {
+      requests.push(request)
+      return { timeoutMs: 1000, stdoutMaxBytes: 100, workdir: String.raw`D:\shell-default` }
+    },
+  }
+  const tool = createBashTool(runtime({
+    subprocess,
+    shell,
+    sandboxPolicy: { resolve: () => ({ mode: 'danger-full-access', workspaceRoot: process.cwd() }) },
+  }))
+  const value = await tool.execute(
+    { command: 'pwd', description: 'print cwd' },
+    { callId: 'agentless', signal: new AbortController().signal },
+  )
+  assert.equal(requests[0].workdir, undefined)
+  assert.equal(subprocess.calls[0].cwd, String.raw`D:\shell-default`)
+  assert.equal(value.cwd, String.raw`D:\shell-default`)
 })
 
 test('read-only refuses instead of widening', async () => {
@@ -210,8 +238,14 @@ test('a timed-out foreground call is promoted by the job registry', async () => 
   assert.equal(value.output, 'partial\n')
   assert.equal(jobs.calls[0].attached, true)
   assert.deepEqual(jobs.detachCalls, [['bash-test', 'agent-1']])
+  assert.deepEqual(jobs.events.slice(0, 4), ['start', 'wait', 'detach', 'read'])
   const rendered = tool.output.render({}, value)[0].text
   assert.equal(rendered.includes('moved to background job bash-test'), true)
+  const fractional = tool.presentResult({ command: 'sleep 1', description: 'wait' }, {
+    content: [{ type: 'text', text: '[still running after 1.5ms; moved to background job bash-test]' }],
+    isError: false,
+  })
+  assert.equal(fractional.card, 'generic')
 })
 
 test('sandbox policy resolution forwards an enclosing PTC execution token', async () => {
@@ -262,6 +296,60 @@ test('a foreground call with a job registry settles through the job and removes 
   assert.equal(value.kind, 'foreground')
   assert.equal(value.stdout.text, 'settled\n')
   assert.equal(removals.length, 1)
+  assert.deepEqual(jobs.events, ['start', 'wait', 'remove'])
+})
+
+test('an aborted foreground job that does not settle is detached before the abort is thrown', async () => {
+  const controller = new AbortController()
+  const subprocess = createFakeSubprocess({ autoExit: false })
+  let hooks
+  let waits = 0
+  const waitTimeouts = []
+  const events = []
+  const jobs = {
+    start(spec) {
+      events.push('start')
+      hooks = spec.run({ id: 'bash-test', append() {}, updateProgress() {} })
+      return 'bash-test'
+    },
+    wait(_id, timeoutMs, _owner, signal) {
+      events.push('wait')
+      waitTimeouts.push(timeoutMs)
+      waits += 1
+      if (waits === 1) {
+        return new Promise((_, reject) => {
+          const fail = () => reject(controller.signal.reason ?? new Error('aborted'))
+          if (signal?.aborted === true) fail()
+          else signal?.addEventListener('abort', fail, { once: true })
+        })
+      }
+      return Promise.resolve(view('running'))
+    },
+    read() {
+      events.push('read')
+      return { chunks: [], lossy: false, job: view('running') }
+    },
+    kill() {
+      events.push('kill')
+      hooks.cancel('tool call aborted')
+      return 'requested'
+    },
+    detach() { events.push('detach') },
+    remove() { events.push('remove') },
+  }
+  const tool = createBashTool(runtime({ subprocess, jobs }))
+  const running = tool.execute(
+    { command: 'sleep 10', description: 'abort foreground job', timeoutMs: 50 },
+    execution(undefined, controller.signal),
+  )
+  for (let attempt = 0; attempt < 100 && !events.includes('wait'); attempt += 1) {
+    await new Promise(resolve => setTimeout(resolve, 1))
+  }
+  assert.equal(events.includes('wait'), true, 'the foreground job must be waiting before abort')
+  controller.abort()
+  await assert.rejects(running, error => error.name === 'AbortError' && error.code === 'ABORTED')
+  assert.deepEqual(events, ['start', 'wait', 'kill', 'wait', 'detach'])
+  assert.deepEqual(waitTimeouts, [50, 50])
 })
 
 test('presentCall and presentResult keep the terminal card contract', () => {

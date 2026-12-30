@@ -95,7 +95,14 @@ function isDirectory(path: string): boolean {
 /** `C:\a\b\bash.exe` → `C:\a\b`; tolerant of forward slashes. */
 function winDirname(path: string): string {
   const index = Math.max(path.lastIndexOf('\\'), path.lastIndexOf('/'))
-  return index <= 0 ? path : path.slice(0, index)
+  if (index <= 0) return path
+  // `D:\usr` must dirname to `D:\`, not `D:`: Node normalizes a bare drive
+  // prefix (`D:`) to a drive-relative `D:.`, which would corrupt profile ids
+  // and PATH-ownership comparisons for an install rooted at a drive.
+  if (index === 2 && path[1] === ':' && /^[A-Za-z]$/.test(path[0] ?? '')) {
+    return path.slice(0, 3)
+  }
+  return path.slice(0, index)
 }
 
 /** Join with the host separator, accepting either input separator. */
@@ -135,8 +142,8 @@ export function deriveRootFromGit(path: string): string | undefined {
   return undefined
 }
 
-/** Detect the flavor from install markers; falls back to the directory name. */
-export function detectFlavor(root: string): BashFlavor {
+/** Detect the flavor from real install markers only (no name fallback). */
+function markerFlavor(root: string): BashFlavor | undefined {
   if (
     isFile(winJoin(root, 'msys2.exe'))
     || isFile(winJoin(root, 'usr', 'bin', 'pacman.exe'))
@@ -147,9 +154,17 @@ export function detectFlavor(root: string): BashFlavor {
   if (isFile(winJoin(root, 'bin', 'cygwin1.dll')) || isFile(winJoin(root, 'etc', 'setup'))) {
     return 'cygwin'
   }
-  if (isFile(winJoin(root, 'cmd', 'git.exe')) || isFile(winJoin(root, 'mingw64', 'bin', 'git.exe'))) {
+  if (isFile(winJoin(root, 'cmd', 'git.exe'))
+    || ['ucrt64', 'mingw64', 'mingw32'].some(env => isFile(winJoin(root, env, 'bin', 'git.exe')))) {
     return 'git'
   }
+  return undefined
+}
+
+/** Detect the flavor from install markers; falls back to the directory name for manual paths. */
+export function detectFlavor(root: string): BashFlavor {
+  const marker = markerFlavor(root)
+  if (marker !== undefined) return marker
   const name = basename(root).toLowerCase()
   if (name.includes('msys')) return 'msys2'
   if (name.includes('cygwin')) return 'cygwin'
@@ -259,7 +274,12 @@ function makeProfile(
 /** Enumerate the profiles an install root can provide. */
 export function profilesForRoot(root: string, probe = false): BashProfile[] {
   if (!isDirectory(root)) return []
-  const flavor = detectFlavor(root)
+  // Automatic discovery only trusts directories with a real Git/MSYS2/Cygwin
+  // marker. An arbitrary writable directory containing `bin\bash.exe` (for
+  // example an untrusted cwd or PATH entry) must not become a recommended
+  // shell just because its basename falls back to a flavor.
+  const flavor = markerFlavor(root)
+  if (flavor === undefined) return []
   const bash = bashPathFor(root)
   if (bash === undefined) return []
   if (flavor === 'git') {
@@ -376,7 +396,10 @@ function systemTool(name: string): string {
 /** `where.exe` output lines that look like absolute paths. */
 function wherePaths(name: string): string[] {
   try {
-    const result = spawnSync(systemTool('where.exe'), [name], {
+    // `$PATH:name` searches PATH only. A bare `name` also searches the host's
+    // current directory, which may be a writable workspace with a planted
+    // bash.exe/git.exe that automatic discovery must never prefer.
+    const result = spawnSync(systemTool('where.exe'), [`$PATH:${name}`], {
       timeout: 2000,
       windowsHide: true,
       encoding: 'utf8',

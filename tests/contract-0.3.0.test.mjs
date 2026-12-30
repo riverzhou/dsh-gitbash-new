@@ -1,5 +1,5 @@
 /**
- * Behavioural contract checks against the real DSH 0.3.0-rc.4 ToolsService,
+ * Behavioural contract checks against the real DSH 0.4.0-rc.2 ToolsService,
  * SystemPrompt and native root registry. These catch scope/layer mistakes that
  * a hand-written `ctx.tools` fake cannot: restrictions only filter inherited
  * registrations, while an agent-local registration would stay visible.
@@ -67,6 +67,11 @@ test('real ToolsService accepts the definition and agent-scope restrictions hide
     const registration = registerGlobalBash({ host: ctx, settings: () => settings, cache })
     assert.deepEqual(registration.ensure(), { installed: true })
     assert.deepEqual(ctx.tools.getAll().map(tool => tool.name), ['bash'])
+    const registeredTool = ctx.tools.getAll()[0]
+    // A fresh Cordis service proxy is returned on every ctx.get(), yet the
+    // same registration must be reused rather than re-created.
+    assert.deepEqual(registration.ensure(), { installed: true })
+    assert.equal(ctx.tools.getAll()[0], registeredTool)
     assert.equal((await guidanceText(ctx)).includes('Check the [exit code: N] marker'), true)
 
     const agentKey = {}

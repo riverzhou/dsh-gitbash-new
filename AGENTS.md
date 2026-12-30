@@ -15,8 +15,8 @@
 | 文件 | 插件源码 + 构建产物 `lib/` + 文档/测试/脚本（见 §3） |
 | 源码 / 技术栈 | TypeScript（host ESM + client bundle）+ esbuild；`lib/` 已构建并入库 |
 | 项目定位 | ✅ **已确定并实现**（见 §1；设计见 `docs/DESIGN.md`） |
-| 版本 / 许可 | `0.5.0` / `GPL-3.0-only` |
-| 验证 | `pnpm test` 190/190（含真实 DSH ToolsService 限制/动态 schema 契约、React 19 渲染、apply 装配、环境凭据 scrub、Host `ctx.fs` 路径适配与 Cordis 代理测试）；`pnpm selftest` 14/14；用 DSH Node 跑 `compatcheck --require` 通过（运行时 `0.4.0-rc.2`，range `^0.4.0-rc.2`，13 组部署产物 + manifest/Node/schemastery 核对）；系统 Node v24.21.0 被 `engines.node` 正确拒绝。2026-12-30 DSH 0.4.0-rc.2 升级复核：0.5.0 tarball 热重载成功，真实 bash 调用成功。0.3.1 隔离真机：standard 31 工具（bash 在、pwsh 不在）、Chat 无终端/无 guidance、真实 Git Bash（MINGW64、exit 3）/compat、后台 job `exitCode:3`、guidance；6 张中文/English×light/dark/advanced 真实 Chromium 设置截图；模型 assistant 文本本轮未重试（0.3.0 provider 402）；历史证据见 `docs/SMOKE.md` |
+| 版本 / 许可 | `0.5.1` / `GPL-3.0-only` |
+| 验证 | `pnpm test` 205/205（含真实 DSH ToolsService 限制/动态 schema 契约、React 19 渲染、apply 装配、环境凭据 scrub、Host `ctx.fs` 路径适配与 Cordis 代理、job attached/detach 与 PTC parent token 覆盖）；`pnpm selftest` 14/14；用 DSH Node 跑 `compatcheck --require` 通过（运行时 `0.4.0-rc.2`，range `^0.4.0-rc.2`，17 组部署产物含 `dsh-jobs-local`/renderer/locale/React + manifest/Node/schemastery 核对）；系统 Node v24.21.0 被 `engines.node` 正确拒绝。2026-12-30 DSH 0.4.0-rc.2 升级复核与 0.5.1 审计：隔离 profile 的真实设置弹层已重拍 6 张中文/English×light/dark/advanced 截图；0.5.0 tarball 热重载成功且真实 bash 调用成功；历史 0.3.1 隔离真机（standard 31 工具、Chat 无终端、Git Bash/MINGW64/exit 3、后台 job、guidance）与模型 assistant 未测记录见 `docs/SMOKE.md` |
 | 平台 | Windows 10（19045）/ Git for Windows 2.56（bash 5.3.15）/ MSYS2 5.3.20（UCRT64） |
 | 运行时 | 系统 Node v24.21.0（低于新 DSH 下限，仅 pnpm 包装）；DSH 自带运行时 Node v24.22.3；DSH 桌面运行时 `0.4.0-rc.2`（compatcheck 2026-12-30 实测；范围 `^0.4.0-rc.2`） |
 | 已知硬约束 | Git Bash/MSYS2 无法在 DSH Windows ACL 沙箱内启动；兼容模式策略见 §1 与 README |
@@ -29,7 +29,7 @@
 
 ### 0.1 `/init` 不是 DSH 内置命令（实测）
 
-- DSH `0.2.1-rc.2` 的实测与当前 `0.3.0-rc.4` 源码核对都表明：`/init` 不是 DSH 内置命令（源码中没有该命令的注册），会被当作**普通消息**送到模型。
+- 早期的实测与当前 `0.4.0-rc.2` 源码核对都表明：`/init` 不是 DSH 内置命令（源码中没有该命令的注册），会被当作**普通消息**送到模型。
 - 在本工作区，所有者用 `/init` 表达：**初始化或维护本仓库的 AGENTS.md**。
 - 因此接到 `/init` 时：
   1. 先核对仓库现状与本文档；
@@ -78,7 +78,7 @@
 
 ## 3. 目录约定
 
-当前（2026-12-18，已实现）：
+当前（2026-12-30，已实现）：
 
 ```text
 dsh-gitbash-new/
@@ -87,6 +87,8 @@ dsh-gitbash-new/
 ├── README.zh.md           # 中文手册：安装 / 安全 / 用法 / 设置 / 排障
 ├── CHANGELOG.md           # 版本留痕
 ├── LICENSE                # GPL-3.0-only
+├── .gitignore             # 忽略 .tmp / node_modules 等本地数据
+├── pnpm-lock.yaml         # pnpm 11 lockfile
 ├── package.json           # npm 包名 @riverzh/dsh-gitbash；dsh.bundle / dsh.client / engines.dsh
 ├── pnpm-workspace.yaml    # pnpm 11 的 allowBuilds（esbuild）与 16 条 minimumReleaseAgeExclude
 ├── tsconfig.json          # strict + allowImportingTsExtensions + react-jsx
@@ -120,7 +122,7 @@ dsh-gitbash-new/
 │       └── types.ts       # 客户端契约窄化
 ├── tests/
 │   ├── helpers/           # fake / real subprocess
-│   └── *.test.mjs         # 190 个 node:test 用例（含真实 Git/MSYS2、官方 ToolsService 契约、React 19、apply 装配、Host 路径适配）
+│   └── *.test.mjs         # 205 个 node:test 用例（含真实 Git/MSYS2、官方 ToolsService 契约、React 19、apply 装配、Host 路径适配）
 ├── scripts/
 │   ├── selftest.mjs       # 纯逻辑自测
 │   └── compatcheck.mjs    # 对 app.asar 里的官方产物做契约字符串核对；semver/当前 Node 门禁
@@ -128,7 +130,7 @@ dsh-gitbash-new/
 │   ├── README.md          # 文档索引
 │   ├── DESIGN.md          # 设计定稿
 │   ├── SMOKE.md           # 真机冒烟记录
-│   └── images/            # 当前 0.3.1 中英文 light/dark/advanced 设置弹层截图（6 张）
+│   └── images/            # 当前 0.5.1 中英文 light/dark/advanced 设置弹层截图（6 张）
 └── lib/                   # 构建产物（入库；`dsh plugin add link:` 直接加载）
     ├── index.js
     └── client.js
@@ -188,7 +190,7 @@ dsh-gitbash-new/
    `restrict({ deny:['bash'] })`**，不能让全局 bash 扩大它的工具面。不要按 preset id
    硬编码 chat；所有决策都来自实际工具可见性。**绝不能在 `agent.ctx` 再注册 `bash`**：
    0.3 的 `tools.restrict` 只过滤 inherited tools，agent 自己层的注册会绕过
-   preset/父层/子代理 allow/deny。监听 `agent/created`、`agent-preset/selected(id, preset)`、
+   preset/父层/子代理 allow/deny。监听 `agent/created`、`agent-preset/selected(sessionId, agentPreset)`、
    `agent/disposed({agent})`、`loader/volatile-update`；preset 切换先 release 旧限制
    再重分类，agent/disposed 与插件卸载释放 active map。首次 profile 暂不可用/工具未
    就绪的 agent 进入 pending（不能 `seen.add` 后永久跳过），后续 `/state`、`/discover`、
@@ -237,7 +239,7 @@ dsh-gitbash-new/
     `<option>` 必须同时用 `--dsw-alias-bg-layer-2` / `--dsw-alias-label-primary`
     上色（fallback `Canvas`/`CanvasText`），否则深色主题会白底白字。当前可公开列出的
     token 由 `cordis_inspect Theme.listTokens` 验证；旧 `--dsw-alias-brand-text`
-    已不在当前列表，不能只依赖 CSS 里仍存在的内部别名。2026-12-18 真机截图见
+    已不在当前列表，不能只依赖 CSS 里仍存在的内部别名。2026-12-30 真机截图见
     `docs/SMOKE.md`。
 15. **promote 文本**：官方 `renderPromoted` 去掉了 “The command keeps
     running…” 交接句，只留 `[still running after <t>ms; moved to background job <id>]`；
@@ -252,12 +254,13 @@ dsh-gitbash-new/
 18. **compatcheck 的版本范围**：脚本只从本包 `engines.dsh` 读取声明的 semver range
     （当前 `^0.4.0-rc.2`），读取部署的 `dsh/node_modules/@deepseek-ai/dsh/package.json`，
     用标准 `semver` 判断：`engines.dsh` 与 DSH loader 一样传
-    `{includePrerelease:true}`（`0.3.1-rc.1` 等后续预发布仍可接受），Node 范围用默认
+    `{includePrerelease:true}`（`0.4.1-rc.1` 等后续预发布仍可接受），Node 范围用默认
     `||` 规则；不满足或
     `version` 缺失/非字符串都失败；不要在脚本里另写一份版本号。还要核对部署 manifest
     的 Node 引擎与 schemastery 版本、并检查 `process.versions.node` 是否满足
     `engines.node`；核对 `dsh-tool-pwsh` 的 `name: "pwsh"`、`tool:pwsh`——替换目标
-    漂移时不能只因为 bash 契约还在就放行。当前是 13 组部署契约 + manifest 检查。
+    漂移时不能只因为 bash 契约还在就放行。当前是 17 组部署契约（含
+    `dsh-jobs-local`、slots renderer、locale、React page seed）+ manifest 检查。
 19. **替换前置能力**：`ctx.subprocess.spawn` 或 `ctx.sandboxPolicy.resolve`
     缺失时不替换，保留 preset 的 `pwsh`；设置行显示缺失能力。bash 在沙箱外启动，
     policy 服务是会话模式的唯一来源，不能为了“有 bash”而放宽 fail-closed。
@@ -396,7 +399,7 @@ dsh-gitbash-new/
     才进入替换分支（restrict deny pwsh + 空 tool:pwsh retirement shadow）；没有
     终端的 preset（内置 `chat`、自定义 Web-only）必须 `restrict({ deny:['bash'] })`，
     绝不能因为全局 bash 而获得终端。不要再按 `agentPresets.composedPreset(...)==='chat'`
-    特判。监听 `agent/created`、`agent-preset/selected(sessionId, presetId)`、
+    特判。监听 `agent/created`、`agent-preset/selected(sessionId, agentPreset)`、
     `agent/disposed({agent})` 和 `loader/volatile-update`；preset 切换先 release
     旧限制再按新可见工具重分类。首次 profile 无效/ensure 失败/restrict 失败的 agent
     进入 pending（不能先 `seen.add`），在 `/state`、`/discover`、volatile、后续
@@ -443,15 +446,15 @@ dsh-gitbash-new/
     - 测试 helper `tests/helpers/real-subprocess.mjs` 必须照 DSH
       `SENSITIVE_ENV_PATTERN` + `DSH_*` 跳过，不能让明文 canary 借 helper 的
       `...process.env` 假绿；`composeEnv` 只显式返回 override/tombstone，不能复制情境凭据。
-    - 版本清单：`package.json`/manifest test/README/CHANGELOG 为 0.5.0；`devDependencies`
+    - 版本清单：`package.json`/manifest test/README/CHANGELOG 为 0.5.1；`devDependencies`
       已含 `semver@^7.8.6`（仅 dev，compatcheck 使用）；`pnpm-workspace.yaml` 只保留当前
       lockfile 仍在用的 16 条 `minimumReleaseAgeExclude`。别加回已移除的 testkit 残留豁免。
     - `lib/` 必须与最终 `src/` 同提交；发布前跑 `npm pack --dry-run`、检查 tarball
       不含 tests/credentials、并安装 pack 的 tarball 到临时 profile 复验。
-    - 截图只保留 `docs/images/settings-row-0.3.1-{zh,en}-{light,dark,advanced}.png`
+    - 截图只保留 `docs/images/settings-row-0.5.1-{zh,en}-{light,dark,advanced}.png`
       六张无账号信息的 824×800 弹层图；旧图（含 PII/过时 UI）不得重新加入当前树/包。
-      注意旧提交、旧 tags 与已发布的 0.2.x npm 包仍含历史图；本次未重写 Git 历史、
-      未 force-push、未 unpublish。文档只能声称“从当前树与 0.3.1 包移除”。
+      注意旧提交、旧 tags 与已发布的历史 npm 包（含 0.3.1）仍含历史图；本次未重写
+      Git 历史、未 force-push、未 unpublish。文档只能声称“从当前树与当前包移除”。
 
 45. **路径归一收敛到 Host 单层（0.4.0）**：0.3.2 的 `assistant-step` slot shadow、
     Markdown delegate wrapper 与 `dsh.client.inject`/`external` 已全部删除；client
@@ -498,3 +501,24 @@ dsh-gitbash-new/
     （POSIX new-file mode）已核对；本插件不调用 workspaceFiles RPC，新增的 `ctx.fs`
     路径适配仍按旧表面通过。测试 190/190（含 job attached/detach 与 parent token
     断言）；升级后 0.5.0 tarball 已热重载到 DSH 0.4.0-rc.2，同一进程真实 bash 调用成功。
+
+48. **0.5.1 全量审计修复（2026-12-30）**：`src/host/fs-paths.ts` 对绝对路径的
+    工作区别名候选也执行“字面父目录优先”，修复 `<root>\A\new.txt` 在已有 `A`
+    目录、且 `A:\new.txt` 存在时被错误重定向；`resolve`/`lstat` 行为一致。
+    `src/host/discover.ts` 保留盘符根尾分隔符，且自动发现要求真实 install marker、
+    `where.exe` 仅查 PATH；手填路径仍可识别。`composeEnv` 追加清理
+    `MSYSTEM_PREFIX`/`MSYSTEM_CARCH`/`MSYSTEM_CHOST`/`MSYSTEM_MINGW_TYPE`/
+    `MINGW_PREFIX`/`MINGW_CHOST`/`MINGW_PACKAGE_PREFIX`；未映射 POSIX session cwd
+    直接报错，不再落到当前盘根。`registerGlobalBash` 比较 `cordis.original` 原始
+    ToolsService 身份，服务实例替换后释放旧注册并重新注册；`bash-tool` 的 agentless
+    调用采用 `ctx.shell.resolve` 默认 `workdir`，promoted presenter 接受分数毫秒，
+    `stopJob` 使用本次 `timeoutMs`。客户端在 `/state` 初始加载时禁用控件，草稿改动
+    使在途 Test 失效，未保存草稿的 notice 跨 `/state` 保留，跨窗口配置变化触发
+    refresh，自动模式草稿不再被判为 saved。测试补强到 **205/205**：真实 Cordis
+    ToolsService ensure 复验、jobs 顺序/取消 detach、过期 validate/discover、
+    MSYS gcc 真 skip、PWD 两行、stopped/启动失败签名等；compatcheck 增为 **17 组**
+    （jobs-local attached/detach、slots renderer、locale、React page seed、parent token）。
+    DSH 0.4.0-rc.2 隔离 profile 实测设置弹层中文/English × light/dark/advanced
+    6 张 824×800 截图替换旧 0.3.1 图；旧 0.3.x 真机证据与当前未覆盖项
+    （MSYS2/子代理/审批真机、模型 assistant 文本）保留在 `docs/SMOKE.md`，不得把
+    未重跑项写成当前通过。

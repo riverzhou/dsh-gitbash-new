@@ -97,6 +97,20 @@ test('MSYS2 fatal signature with exit 0 is not reported as success', async () =>
   assert.equal(result.stderr.text.includes('[bash startup failed:'), true)
 })
 
+test('MSYS2 signal-pipe and CreateFileMapping startup signatures are classified', async () => {
+  for (const stderr of [
+    "couldn't create signal pipe, Win32 error 5\n",
+    'CreateFileMapping failed, Win32 error 5\n',
+  ]) {
+    const subprocess = createFakeSubprocess({ stderr, exitCode: 0 })
+    const execution = createBashExecution(subprocess, profile, request)
+    const result = await execution.result()
+    assert.equal(result.exitCode, 1, stderr)
+    assert.equal(result.stderr.text.includes('[bash startup failed:'), true, stderr)
+    assert.equal(execution.startupFailure?.length > 0, true, stderr)
+  }
+})
+
 test('readOutput is incremental and merges stderr', async () => {
   const subprocess = createFakeSubprocess({ stdout: 'one\n', stderr: 'two\n' })
   const execution = createBashExecution(subprocess, profile, request)

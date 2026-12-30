@@ -136,6 +136,16 @@ export function composeEnv(
     OLDPWD: undefined,
     MSYSTEM: undefined,
     MSYS2_PATH_TYPE: undefined,
+    // MSYS2/Git shells export a whole family of environment descriptors.
+    // Inherited ones can contradict the newly selected MSYSTEM, especially
+    // when DSH was launched from another Git Bash/MSYS2 environment.
+    MSYSTEM_PREFIX: undefined,
+    MSYSTEM_CARCH: undefined,
+    MSYSTEM_CHOST: undefined,
+    MSYSTEM_MINGW_TYPE: undefined,
+    MINGW_PREFIX: undefined,
+    MINGW_CHOST: undefined,
+    MINGW_PACKAGE_PREFIX: undefined,
     // A host shell may export startup/option variables that silently change
     // every `bash -c`: BASH_ENV is sourced before the command, PS4/CDPATH/
     // GLOBIGNORE alter shell semantics, and POSIXLY_CORRECT/BASH_COMPAT switch
@@ -216,6 +226,12 @@ function normalizeSessionCwd(raw: string): string {
   if (isPosixAbsolute(normalized) || normalized === '~' || normalized.startsWith('~/')) {
     const converted = posixToWindows(normalized)
     if (isWindowsAbsolute(converted)) return converted
+    // Do not hand an unmapped POSIX path to node:path.normalize on Windows:
+    // `\home\user` would silently become a path on the current drive.
+    throw new BashPathError(
+      `session cwd ${JSON.stringify(raw)} is an absolute POSIX path without a drive mapping; `
+      + 'use a Windows path (C:\\...) or a path under /c, /d, /tmp, or ~',
+    )
   }
   return normalized
 }

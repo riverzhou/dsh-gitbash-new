@@ -164,6 +164,29 @@ test('creating a new file inside an existing relative single-letter directory st
   }
 })
 
+test('creating a new file under an absolute single-letter workspace directory stays literal', async () => {
+  const literalDir = 'D:/GitHub/GT7PS5UE5/A'
+  const literal = `${literalDir}/new.txt`
+  const lookalikeDriveFile = 'A:/new.txt'
+  // A: also contains nested paths so nested alias candidates are exercised.
+  const nested = 'A:/nested/new.txt'
+  const literalNestedDir = `${literalDir}/nested`
+  const fs = makeFakeFileSystem([literalDir, literalNestedDir, lookalikeDriveFile, nested])
+  const ctx = makeContext(fs)
+  const dispose = installFsPathCompat(ctx)
+  try {
+    const target = await fs.resolve(literal)
+    assert.equal(key(target.displayPath), key(literal))
+    assert.equal(await fs.lstat(literal), undefined)
+    const nestedLiteral = `${literalDir}/nested/new.txt`
+    const nestedTarget = await fs.resolve(nestedLiteral)
+    assert.equal(key(nestedTarget.displayPath), key(nestedLiteral))
+    assert.equal(await fs.lstat(nestedLiteral), undefined)
+  } finally {
+    dispose()
+  }
+})
+
 test('a filesystem service provided after the plugin is patched through internal/service', async () => {
   const fs = makeFakeFileSystem([CANONICAL])
   const listeners = []

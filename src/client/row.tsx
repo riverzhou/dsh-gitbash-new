@@ -163,7 +163,8 @@ export function TerminalToolRow({ t, scope }: TerminalToolRowProps): ReactElemen
   const scopeReady = state.scopeStatus === 'ready'
   // A form whose namespace is not served reports the document's writable flag
   // but rejects every write; do not look editable in that state.
-  const disabled = !scopeReady || !state.writable || state.saving || state.discovering || state.validating
+  const disabled = !scopeReady || state.status === 'loading' || !state.writable
+    || state.saving || state.discovering || state.validating
   const compat = state.config.compat
   const candidates = state.candidates
   const matched = state.config.bashPath.length === 0
@@ -300,7 +301,10 @@ export function TerminalToolRow({ t, scope }: TerminalToolRowProps): ReactElemen
               aria-label={t('pathLabel')}
               spellCheck={false}
               disabled={disabled}
-              onChange={event => setDraftPath(event.target.value)}
+              onChange={event => {
+                setDraftPath(event.target.value)
+                controller.invalidateValidation()
+              }}
               onKeyDown={(event) => {
                 if (event.key === 'Enter' && !event.nativeEvent.isComposing) applyManualPath()
               }}

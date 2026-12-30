@@ -11,7 +11,7 @@ escalation, terminal cards, PTC and `meta.cwd`.
 This is the complete user manual and reference. It covers installation, daily
 usage, the security model, settings, troubleshooting and development.
 
-> **DSH 0.4.0-rc.2 baseline (`^0.4.0-rc.2`), plugin 0.5.0.** Windows 10/11 only.
+> **DSH 0.4.0-rc.2 baseline (`^0.4.0-rc.2`), plugin 0.5.1.** Windows 10/11 only.
 > The plugin registers one plugin-scope `bash` tool with tool-owned guidance and
 > reconciles each agent's visible tool surface: terminal presets hide `pwsh`;
 > presets without a terminal explicitly deny the inherited `bash`. Preset
@@ -94,12 +94,14 @@ usage, the security model, settings, troubleshooting and development.
   runs bash unconfined and labels the result with `[compat: ...]`, `read-only`
   refuses, and `strict` allows only `danger-full-access`. See
   [Security model](#security-model-read-this-first).
-- **Verified on DSH 0.4.0-rc.2, plugin 0.5.0**: 190 unit/integration tests
+- **Verified on DSH 0.4.0-rc.2, plugin 0.5.1**: 205 unit/integration tests
   (including real `ToolsService` restriction and dynamic-schema contracts, a
   real React 19 render, apply wiring, job detach/PTC parent-token coverage and
   environment-scrub canaries), `selftest` 14 checks, and compatcheck against
-  DSH 0.4.0-rc.2. The upgraded desktop profile hot-reloaded plugin 0.5.0 and a
-  live bash call ran through the plugin in that same DSH process. Earlier
+  DSH 0.4.0-rc.2 (17 contract groups). An isolated DSH 0.4.0-rc.2 profile
+  installed the packed 0.5.1 tarball, ran a real bash call, and produced the six
+  current settings screenshots; the upgraded desktop profile earlier
+  hot-reloaded 0.5.0 with a live bash call in that same process. Earlier
   isolated 0.3.x profile, Git/MSYS2 and Chromium evidence remains in
   [docs/SMOKE.md](docs/SMOKE.md).
 
@@ -155,7 +157,7 @@ Reopen DSH, then hard-refresh the Web UI (`Ctrl+Shift+R`).
 ### From npm (published)
 
 ```bat
-%DSH_CLI% plugin --profile desktop add @riverzh/dsh-gitbash@0.5.0
+%DSH_CLI% plugin --profile desktop add @riverzh/dsh-gitbash@0.5.1
 ```
 
 Use `@riverzh/dsh-gitbash@latest` for the newest release.
@@ -210,23 +212,25 @@ When both are present they compete for the same model-visible `bash` name and
 6. Confirm the model calls `bash` (not `pwsh`) and the result carries the
    expected cwd.
 
-The settings row on DSH `0.3.0-rc.4` with plugin 0.3.1, captured from an
-isolated profile in real headless Chromium (2026-12-18). The screenshots are
-cropped to the settings dialog only, so no sidebar/account data is included.
-The Chinese README shows the Chinese UI; these are the English UI captures:
+The settings row on DSH `0.4.0-rc.2` with plugin 0.5.1, captured from an
+isolated profile in real headless Chromium (2026-12-30). Each image is cropped
+to the settings dialog (including its own left navigation); it contains no
+conversation sidebar, account name, phone number or workspace list. The
+Chinese README shows the Chinese UI; these are the English UI captures:
 
-![Settings row, light theme, English](docs/images/settings-row-0.3.1-en-light.png)
-![Settings row, dark theme, English](docs/images/settings-row-0.3.1-en-dark.png)
-![Advanced and diagnostics expanded, English](docs/images/settings-row-0.3.1-en-advanced.png)
+![Settings row, light theme, English](docs/images/settings-row-0.5.1-en-light.png)
+![Settings row, dark theme, English](docs/images/settings-row-0.5.1-en-dark.png)
+![Advanced and diagnostics expanded, English](docs/images/settings-row-0.5.1-en-advanced.png)
 
 The Shell, Compatibility and MSYS2-environment controls use the current DSH
 label/surface tokens (`--dsw-alias-label-primary`, `--dsw-alias-bg-layer-1/2`,
 `--dsw-alias-border-l2`, `--dsw-alias-state-error-primary`). The matched
-Chinese captures are `docs/images/settings-row-0.3.1-zh-{light,dark,advanced}.png`.
+Chinese captures are `docs/images/settings-row-0.5.1-zh-{light,dark,advanced}.png`.
 All 12 earlier screenshots (8 with account/workspace data and 4 outdated UI
-captures, including one 0.3.0 capture) were removed from the current tree and the 0.3.1 package; the
-historical smoke paragraphs remain. Older commits and already-published 0.2.x
-npm tarballs still contain them (no history rewrite or unpublish was done).
+captures, including one 0.3.0 capture) were removed from the current tree and
+the current package; the historical smoke paragraphs remain. Older commits,
+old tags and already-published historical npm tarballs still contain them (no
+history rewrite or unpublish was done).
 
 ---
 
@@ -372,7 +376,7 @@ asking; on DSH an escalation field the composition does not advertise is a
   `run_code` was present. A terminal-less preset such as the built-in `chat`
   gets an explicit `deny:['bash']`; switching presets re-runs that decision.
 - The child runs its own bash calls in its own session; the parent receives a
-  subagent card/notice; DSH 0.3 lists subagents in the **Session panel**. Use
+  subagent card/notice; DSH lists subagents in the **Session panel**. Use
   **View subagent** there to inspect the child conversation.
 - PTC (`run_code`) sees the same `bash` tool; the plugin supplies presenters and
   `presentationMeta.cwd`. The Web UI derives terminal cards from the tool name,
@@ -524,7 +528,7 @@ shows the Windows cwd.
 ### Run a long-lived server
 
 Ask the model to start it with `run_in_background: true`, then collect logs
-with `job_output` and stop it with `job_kill`. DSH 0.3's **Session panel**
+with `job_output` and stop it with `job_kill`. DSH's **Session panel**
 shows the background task (and subagent entries).
 
 ### Use an MSYS2 toolchain
@@ -554,7 +558,7 @@ UCRT64, you are probably running an older plugin build or a stale session.
 
 | Symptom | What to do |
 |---|---|
-| Settings says no bash found | Install Git for Windows or MSYS2; click **Refresh**; or enter `<root>\usr\bin\bash.exe` manually (no quotes) |
+| Settings says no bash found | Install Git for Windows or MSYS2; click **Refresh**; or enter `<root>\usr\bin\bash.exe` manually (surrounding quotes are tolerated) |
 | New session still has `pwsh` | Confirm DSH satisfies `^0.4.0-rc.2`, the plugin is in the profile bundles, and DSH was restarted; inspect `%TEMP%\dsh-gitbash.log` for `replace:` |
 | A subagent or Chat session has no bash | Check the preset/child tool filter: inherited `bash` follows `tools.restrict` allow/deny, and the built-in Chat preset intentionally excludes terminal tools |
 | Git session reports `MSYSTEM=UCRT64` | Old `bin\bash.exe` path/build; use Auto/Refresh; current builds canonicalize to `usr\bin\bash.exe` |
@@ -588,8 +592,9 @@ UCRT64, you are probably running an older plugin build or a stale session.
 - **Compatibility check**: `pnpm compatcheck` reads the installed runtime
   version/manifest, enforces `engines.dsh`, checks that Node and schemastery
   match DSH, and compares all deployed `lib/*.js` chunks of the official Host
-  and Client packages with the strings this plugin depends on, including DSH
-  0.3's `ToolArgsError` / `ToolContextUnavailableError` /
+  and Client packages with the strings this plugin depends on (17 groups,
+  including `dsh-jobs-local`'s `attached`/`detach` lifecycle), including DSH's
+  `ToolArgsError` / `ToolContextUnavailableError` /
   `SandboxEscalationError` / `WorkingDirectoryError` / `ShellEnvError` messages,
   `JobError` / `SubprocessError` code lists, and current theme tokens. It uses
   standard `semver` with `includePrerelease: true` for the DSH range (mirroring
@@ -670,7 +675,7 @@ Earlier 0.2.x Git/MSYS2, approval, sandbox and UI evidence is historical.
 pnpm install
 pnpm build        # lib/index.js + lib/client.js
 pnpm check        # tsc --noEmit
-pnpm test         # node:test; 190 tests, including real Git/MSYS2 and real DSH ToolsService contracts
+pnpm test         # node:test; 205 tests, including real Git/MSYS2 and real DSH ToolsService contracts
 pnpm selftest     # pure-logic checks, no DSH needed (14 checks)
 pnpm compatcheck  # contract-string check; requires a Node satisfying engines.node
 ```

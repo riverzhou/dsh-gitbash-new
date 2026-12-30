@@ -134,6 +134,7 @@ const checks = [
       'host: "bound"',
       'subprocessSpawnFailure',
       'failure: () => hooks?.failure()',
+      'parent: exec.parent.token',
     ],
   },
   {
@@ -185,6 +186,11 @@ const checks = [
       'JOB_LIMIT_REACHED',
     ],
     forbidden: ['JOB_BACKGROUND_DISABLED'],
+  },
+  {
+    path: 'dsh/node_modules/@deepseek-ai/dsh-jobs-local/lib',
+    label: 'jobs-local (attached/detach lifecycle)',
+    tokens: ['detach(id, caller)', 'if (!job.attached) return;', 'type: "detached"'],
   },
   {
     path: 'dsh/node_modules/@deepseek-ai/dsh-subprocess/lib',
@@ -255,9 +261,25 @@ const checks = [
       '--dsw-alias-state-error-primary',
     ],
   },
+  {
+    path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-renderer/lib',
+    label: 'client slots renderer',
+    tokens: ['slots.inject', 'register(options', 'react/jsx-runtime'],
+  },
+  {
+    path: 'dsh/node_modules/@deepseek-ai/dsh-client-locale/lib',
+    label: 'client locale service',
+    tokens: ['register(ns,localeOrDicts,dict)', 'bind(ns)'],
+  },
+  {
+    path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-react/lib',
+    label: 'client React page seed',
+    tokens: ['react/jsx-runtime'],
+  },
 ]
 
 let failed = false
+let contractFailed = false
 
 const runtimeManifest = fileOf('dsh/node_modules/@deepseek-ai/dsh/package.json')
 let runtimeVersion
@@ -321,12 +343,14 @@ for (const check of checks) {
   if (text === undefined) {
     console.error(`FAIL missing bundle: ${check.path}`)
     failed = true
+    contractFailed = true
     continue
   }
   const missing = check.tokens.filter(token => !text.includes(token))
   if (missing.length > 0) {
     console.error(`FAIL ${check.label}: missing ${missing.map(token => JSON.stringify(token)).join(', ')}`)
     failed = true
+    contractFailed = true
   } else {
     console.log(`ok   ${check.label} (${check.tokens.length} tokens)`)
   }
@@ -334,11 +358,14 @@ for (const check of checks) {
   if (forbidden.length > 0) {
     console.error(`FAIL ${check.label}: obsolete ${forbidden.map(token => JSON.stringify(token)).join(', ')}`)
     failed = true
+    contractFailed = true
   }
 }
 
 if (failed) {
-  console.error('\ncompatcheck failed: the deployed DSH contract drifted; inspect docs/DESIGN.md §4 and update the plugin.')
+  console.error(contractFailed
+    ? '\ncompatcheck failed: the deployed DSH contract drifted; inspect docs/DESIGN.md §4 and update the plugin.'
+    : '\ncompatcheck failed: the installed DSH/Node environment does not satisfy the plugin manifest requirements.')
   process.exit(1)
 }
 console.log(`\ncompatcheck ok (${asar})`)

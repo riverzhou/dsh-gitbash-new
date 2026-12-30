@@ -99,6 +99,9 @@ function fakeScope(overrides = {}) {
       listeners.add(listener)
       return () => listeners.delete(listener)
     },
+    emit() {
+      for (const listener of [...listeners]) listener()
+    },
   }
 }
 
@@ -290,6 +293,183 @@ test('a stale /state response cannot overwrite a newer one', async () => {
   stop()
 })
 
+test('a stale /validate response cannot overwrite a newer validation', async () => {
+  const client = loadClient()
+  const pending = []
+  client.setFetch(url => {
+    if (url.endsWith('/state')) return Promise.resolve(response(VIEW))
+    if (url.endsWith('/validate')) return new Promise(resolve => { pending.push(resolve) })
+    throw new Error(`unexpected request: ${url}`)
+  })
+  const controller = client.exports.createRowController(fakeScope())
+  const stop = controller.start()
+  await tick()
+  const older = controller.validate(String.raw`C:\Draft\A\bash.exe`)
+  const newer = controller.validate(String.raw`C:\Draft\B\bash.exe`)
+  await tick()
+  assert.equal(pending.length, 2)
+  pending[1](response({ ok: true, profile: { ...profile, path: String.raw`C:\Draft\B\bash.exe` } }))
+  await newer
+  pending[0](response({ ok: true, problem: 'older draft is invalid' }))
+  await older
+  await tick()
+  const state = controller.store.getState()
+  assert.equal(state.error, undefined)
+  assert.equal(state.notice, client.exports.NOTICE_VERSION_OK_UNSAVED)
+  stop()
+})
+
+test('a stale /discover response cannot overwrite a newer scan', async () => {
+  const client = loadClient()
+  const pending = []
+  client.setFetch(url => {
+    if (url.endsWith('/state')) return Promise.resolve(response(VIEW))
+    if (url.endsWith('/discover')) return new Promise(resolve => { pending.push(resolve) })
+    throw new Error(`unexpected request: ${url}`)
+  })
+  const controller = client.exports.createRowController(fakeScope())
+  const stop = controller.start()
+  await tick()
+  const older = controller.discover()
+  const newer = controller.discover()
+  await tick()
+  assert.equal(pending.length, 2)
+  pending[1](response({ ok: true, candidates: [profile], notes: ['newer scan'] }))
+  await newer
+  await tick()
+  pending[0](response({ ok: true, candidates: [profile], notes: ['older scan'] }))
+  await older
+  await tick()
+  assert.equal(controller.store.getState().notice, 'newer scan')
+  stop()
+})
+
+test('changing the draft invalidates an in-flight validation result', async () => {
+  const client = loadClient()
+  const pending = []
+  client.setFetch(url => {
+    if (url.endsWith('/state')) return Promise.resolve(response(VIEW))
+    if (url.endsWith('/validate')) return new Promise(resolve => { pending.push(resolve) })
+    throw new Error(`unexpected request: ${url}`)
+  })
+  const controller = client.exports.createRowController(fakeScope())
+  const stop = controller.start()
+  await tick()
+  const testing = controller.validate(String.raw`C:\Draft\bash.exe`)
+  await tick()
+  assert.equal(pending.length, 1)
+  controller.invalidateValidation()
+  assert.equal(controller.store.getState().validating, false)
+  pending[0](response({ ok: true, profile }))
+  await testing
+  await tick()
+  assert.equal(controller.store.getState().notice, undefined)
+  assert.equal(controller.store.getState().error, undefined)
+  stop()
+})
+
+test('an external config change invalidates an in-flight draft validation', async () => {
+  const client = loadClient()
+  const pending = []
+  client.setFetch(url => {
+    if (url.endsWith('/state')) return Promise.resolve(response(VIEW))
+    if (url.endsWith('/validate')) return new Promise(resolve => { pending.push(resolve) })
+    throw new Error(`unexpected request: ${url}`)
+  })
+  const scope = fakeScope()
+  const controller = client.exports.createRowController(scope)
+  const stop = controller.start()
+  await tick()
+  const testing = controller.validate(String.raw`C:\Draft\bash.exe`)
+  await tick()
+  assert.equal(pending.length, 1)
+  scope.snapshot.value = { bashPath: String.raw`C:\New\bash.exe`, msystem: 'auto', compat: 'auto' }
+  scope.emit()
+  await tick()
+  pending[0](response({ ok: true, profile }))
+  await testing
+  await tick()
+  const state = controller.store.getState()
+  assert.equal(state.config.bashPath, String.raw`C:\New\bash.exe`)
+  assert.equal(state.notice, undefined)
+  assert.equal(state.error, undefined)
+  stop()
+})
+
+test('a refresh does not hide a validated unsaved draft behind a saved problem', async () => {
+  const client = loadClient()
+  client.setFetch(async url => {
+    if (url.endsWith('/state')) {
+      return response({
+        ...VIEW,
+        bashPath: String.raw`C:\bad\bash.exe`,
+        effective: undefined,
+        problem: 'saved path does not exist',
+      })
+    }
+    if (url.endsWith('/validate')) return response({ ok: true, profile })
+    throw new Error(`unexpected request: ${url}`)
+  })
+  const scope = fakeScope({ value: { bashPath: String.raw`C:\bad\bash.exe`, msystem: 'auto', compat: 'auto' } })
+  const controller = client.exports.createRowController(scope)
+  const stop = controller.start()
+  await tick()
+  await controller.validate(String.raw`C:\Draft\good.exe`)
+  assert.equal(controller.store.getState().notice, client.exports.NOTICE_VERSION_OK_UNSAVED)
+  await controller.refresh()
+  assert.equal(controller.store.getState().problem, 'saved path does not exist')
+  assert.equal(controller.store.getState().notice, client.exports.NOTICE_VERSION_OK_UNSAVED)
+  stop()
+})
+
+test('testing the auto-discovered effective path reports an unsaved draft with msystem auto', async () => {
+  const client = loadClient()
+  const validateBodies = []
+  client.setFetch(async (url, init) => {
+    if (url.endsWith('/state')) return response(VIEW)
+    if (url.endsWith('/validate')) {
+      validateBodies.push(JSON.parse(init.body))
+      return response({ ok: true, profile })
+    }
+    throw new Error(`unexpected request: ${url}`)
+  })
+  const controller = client.exports.createRowController(fakeScope())
+  const stop = controller.start()
+  await tick()
+  await controller.validate(profile.path)
+  assert.equal(controller.store.getState().notice, client.exports.NOTICE_VERSION_OK_UNSAVED)
+  assert.equal(validateBodies[0].msystem, 'auto')
+  stop()
+})
+
+test('a config change from another window refreshes the effective profile', async () => {
+  const client = loadClient()
+  let stateCalls = 0
+  client.setFetch(async url => {
+    if (!url.endsWith('/state')) throw new Error(`unexpected request: ${url}`)
+    stateCalls += 1
+    const nextPath = String.raw`C:\New\bash.exe`
+    return response({
+      ...VIEW,
+      bashPath: stateCalls === 1 ? '' : nextPath,
+      effective: stateCalls === 1 ? profile : { ...profile, id: 'git|c:\\new|MINGW64', path: nextPath, root: String.raw`C:\New` },
+    })
+  })
+  const scope = fakeScope()
+  const controller = client.exports.createRowController(scope)
+  const stop = controller.start()
+  await tick()
+  assert.equal(controller.store.getState().effective.path, profile.path)
+  scope.snapshot.value = { bashPath: String.raw`C:\New\bash.exe`, msystem: 'auto', compat: 'auto' }
+  scope.emit()
+  await tick()
+  await tick()
+  assert.equal(controller.store.getState().config.bashPath, String.raw`C:\New\bash.exe`)
+  assert.equal(controller.store.getState().effective.path, String.raw`C:\New\bash.exe`)
+  assert.equal(stateCalls, 2)
+  stop()
+})
+
 test('a passive refresh keeps a save error and clears a stale notice on a problem', async () => {
   const client = loadClient()
   const pending = []
@@ -375,7 +555,7 @@ test('a save during an in-flight Test clears the validating flag and drops the T
   stop()
 })
 
-test('a Test of the auto effective path is treated as the saved profile', async () => {
+test('a Test with an empty draft in auto mode validates the effective path', async () => {
   const client = loadClient()
   const requests = []
   client.setFetch(async (url, options) => {

@@ -41,7 +41,7 @@ test('web client half and npm entry points are declared', () => {
 
 test('release identity and shipped files are pinned', () => {
   assert.equal(manifest.name, '@riverzh/dsh-gitbash')
-  assert.equal(manifest.version, '0.5.0')
+  assert.equal(manifest.version, '0.5.1')
   assert.equal(manifest.license, 'GPL-3.0-only')
   assert.equal(manifest.publishConfig?.access, 'public')
   for (const required of [
@@ -59,7 +59,7 @@ test('dsh range targets the 0.4.0-rc.2 baseline and is parseable by compatcheck'
   assert.equal(script.includes("pluginManifest.engines?.dsh"), true)
 })
 
-test('node range follows the DSH 0.3.0 workspace requirement', () => {
+test('node range follows the DSH 0.4.0 workspace requirement', () => {
   assert.equal(manifest.engines.node, '^24.22.3 || >=26.13.1')
 })
 

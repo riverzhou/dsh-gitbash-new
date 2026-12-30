@@ -69,4 +69,7 @@ test('the settings row renders through the real React 19 page-seed modules', () 
   assert.match(markup, /shell/)
   assert.match(markup, /compat/)
   assert.match(markup, /<select/)
+  // Initial /state is still loading in SSR; controls must not be usable before
+  // the effective auto-discovered path/problem is known.
+  assert.match(markup, /<select[^>]*disabled/)
 })

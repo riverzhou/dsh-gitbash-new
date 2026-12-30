@@ -450,7 +450,7 @@ function presentResult(args: unknown, result: ToolResultLike, advertised: Advert
     // value, so an external bridge may not receive `value`. Recognize the
     // promoted marker as a fallback; otherwise a running job would be shown as
     // a terminal card with a bogus exit-0 pill.
-    || /(?:^|\n)\[still running after \d+ms; moved to background job [^\]\n]+\]/.test(raw)
+    || /(?:^|\n)\[still running after \d+(?:\.\d+)?ms; moved to background job [^\]\n]+\]/.test(raw)
   if (isBackground || isPromoted || result.isError === true) {
     const view: GenericResultViewLike = {
       card: 'generic',
@@ -516,7 +516,7 @@ export function createBashTool(runtime: BashToolRuntime): ToolDefinitionLike {
     return resolved
   }
 
-  const resolveCwd = async (exec: ToolExecutionLike): Promise<string> => {
+  const resolveCwd = async (exec: ToolExecutionLike): Promise<string | undefined> => {
     let cwd: string | undefined
     if (exec.agent !== undefined && runtime.workingDirectory !== undefined) {
       try {
@@ -531,7 +531,7 @@ export function createBashTool(runtime: BashToolRuntime): ToolDefinitionLike {
       }
     }
     if (cwd === undefined) cwd = exec.agent?.session.header?.cwd
-    return cwd ?? process.cwd()
+    return cwd
   }
 
   /**
@@ -541,13 +541,13 @@ export function createBashTool(runtime: BashToolRuntime): ToolDefinitionLike {
    */
   const resolveLimits = (
     args: BashArgs,
-    cwd: string,
+    cwd: string | undefined,
     jobBacked: boolean,
-  ): { timeoutMs: number; stdoutMaxBytes?: number } => {
+  ): { timeoutMs: number; stdoutMaxBytes?: number; workdir?: string } => {
     if (runtime.shell !== undefined && typeof runtime.shell.resolve === 'function') {
       const spec = runtime.shell.resolve({
         command: args.command,
-        workdir: cwd,
+        ...cwd !== undefined ? { workdir: cwd } : {},
         ...args.timeoutMs !== undefined ? { timeoutMs: args.timeoutMs } : {},
         onExpiry: jobBacked ? 'none' : 'kill',
       })
@@ -557,10 +557,14 @@ export function createBashTool(runtime: BashToolRuntime): ToolDefinitionLike {
           ...typeof spec.stdoutMaxBytes === 'number' && Number.isFinite(spec.stdoutMaxBytes) && spec.stdoutMaxBytes > 0
             ? { stdoutMaxBytes: spec.stdoutMaxBytes }
             : {},
+          ...typeof spec.workdir === 'string' && spec.workdir.length > 0 ? { workdir: spec.workdir } : {},
         }
       }
     }
-    return { timeoutMs: clampTimeout(args.timeoutMs) }
+    return {
+      timeoutMs: clampTimeout(args.timeoutMs),
+      ...cwd !== undefined ? { workdir: cwd } : {},
+    }
   }
 
   const collectDshEnv = (exec: ToolExecutionLike): Record<string, string> => {
@@ -635,6 +639,7 @@ export function createBashTool(runtime: BashToolRuntime): ToolDefinitionLike {
     id: string,
     owner: string | undefined,
     reason: string,
+    timeoutMs: number,
   ): Promise<JobViewLike> => {
     try {
       registry.kill(id, owner, reason)
@@ -642,7 +647,7 @@ export function createBashTool(runtime: BashToolRuntime): ToolDefinitionLike {
       // The job may already be gone; the wait below decides its state.
     }
     try {
-      const settled = await registry.wait(id, 10_000, owner)
+      const settled = await registry.wait(id, timeoutMs, owner)
       if (settled.status !== 'running' && settled.status !== 'stopping') {
         try {
           registry.remove(id, owner)
@@ -676,13 +681,13 @@ export function createBashTool(runtime: BashToolRuntime): ToolDefinitionLike {
     try {
       view = await registry.wait(attached.id, timeoutMs, owner, exec.signal)
     } catch (error) {
-      await stopJob(registry, attached.id, owner, 'tool call aborted')
+      await stopJob(registry, attached.id, owner, 'tool call aborted', timeoutMs)
       if (exec.signal.aborted || (error instanceof Error && error.name === 'AbortError')) throw toolAborted()
       throw error instanceof Error ? error : new Error(String(error))
     }
     if (view.status === 'running' || view.status === 'stopping') {
       if (attached.process() === undefined) {
-        await stopJob(registry, attached.id, owner, 'timed out during preparation')
+        await stopJob(registry, attached.id, owner, 'timed out during preparation', timeoutMs)
         const synthetic: ForegroundValue = {
           kind: 'foreground',
           cwd,
@@ -828,16 +833,21 @@ export function createBashTool(runtime: BashToolRuntime): ToolDefinitionLike {
         compat = true
         sessionMode = mode
       }
-      let cwd: string
+      const explicitWorkdir = args.workdir !== undefined && args.workdir.trim().length > 0
+      let requestedCwd: string | undefined
       try {
-        cwd = await resolveWorkdir(args.workdir, await resolveCwd(exec), exec.signal)
+        const sessionCwd = await resolveCwd(exec)
+        requestedCwd = !explicitWorkdir && sessionCwd === undefined
+          ? undefined
+          : await resolveWorkdir(args.workdir, sessionCwd, exec.signal)
       } catch (error) {
         if (exec.signal.aborted || (error instanceof Error && error.name === 'AbortError')) throw toolAborted()
         throw error
       }
       const env = composeEnv(runtime.profile, process.env, collectDshEnv(exec), runtime.foreignRoots ?? [])
       const jobBacked = args.run_in_background === true || (promote && runtime.jobs !== undefined)
-      const limits = resolveLimits(args, cwd, jobBacked)
+      const limits = resolveLimits(args, requestedCwd, jobBacked)
+      const cwd = limits.workdir ?? requestedCwd ?? process.cwd()
       const timeoutMs = limits.timeoutMs
       const stdoutMaxBytes = limits.stdoutMaxBytes
       const sandbox: SandboxInfoLike = { mode: 'danger-full-access', denied: false }

@@ -166,7 +166,7 @@ test('a Cygwin profile keeps its own bin and filters foreign roots', () => {
   assert.equal(path.toLowerCase().includes('msys64'), false)
 })
 
-test('a Cygwin profile removes inherited MSYSTEM/MSYS2_PATH_TYPE', () => {
+test('a Cygwin profile removes the inherited MSYS2/Git environment family', () => {
   const root = String.raw`C:\cygwin`
   const cygwin = profile({
     id: 'cyg',
@@ -180,12 +180,29 @@ test('a Cygwin profile removes inherited MSYSTEM/MSYS2_PATH_TYPE', () => {
     PATH: 'C:\\Windows',
     MSYSTEM: 'MINGW64',
     MSYS2_PATH_TYPE: 'inherit',
+    MSYSTEM_PREFIX: '/mingw64',
+    MSYSTEM_CARCH: 'x86_64',
+    MSYSTEM_CHOST: 'x86_64-w64-mingw32',
+    MSYSTEM_MINGW_TYPE: 'ucrt',
+    MINGW_PREFIX: '/mingw64',
+    MINGW_CHOST: 'x86_64-w64-mingw32',
+    MINGW_PACKAGE_PREFIX: 'mingw-w64-x86_64',
   })
   // Tombstones, like PWD/OLDPWD: the subprocess service drops the ambient value.
-  assert.equal(Object.hasOwn(env, 'MSYSTEM'), true)
-  assert.equal(Object.hasOwn(env, 'MSYS2_PATH_TYPE'), true)
-  assert.equal(env.MSYSTEM, undefined)
-  assert.equal(env.MSYS2_PATH_TYPE, undefined)
+  for (const key of [
+    'MSYSTEM', 'MSYS2_PATH_TYPE', 'MSYSTEM_PREFIX', 'MSYSTEM_CARCH', 'MSYSTEM_CHOST',
+    'MSYSTEM_MINGW_TYPE', 'MINGW_PREFIX', 'MINGW_CHOST', 'MINGW_PACKAGE_PREFIX',
+  ]) {
+    assert.equal(Object.hasOwn(env, key), true, key)
+    assert.equal(env[key], undefined, key)
+  }
+})
+
+test('an unmapped POSIX session cwd is rejected instead of falling onto the current drive', async () => {
+  await assert.rejects(
+    resolveWorkdir(undefined, '/home/river'),
+    /session cwd .*absolute POSIX path without a drive mapping/,
+  )
 })
 
 test('composeEnv clears inherited shell startup and option variables', () => {

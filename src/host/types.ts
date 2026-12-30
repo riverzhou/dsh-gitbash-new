@@ -237,6 +237,7 @@ export interface ShellServiceLike {
     timeoutMs?: number
     onExpiry?: 'kill' | 'none'
   }): {
+    readonly workdir?: string
     readonly timeoutMs?: number
     readonly stdoutMaxBytes?: number
   }

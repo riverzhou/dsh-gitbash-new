@@ -67,11 +67,14 @@ test('the unconfined deployment can write outside the workspace (documented trad
   assert.equal(existsSync(file), true)
 })
 
-test('MSYS2 resolves a toolchain from its own environment bin when installed', { skip: msys2 === undefined }, async () => {
+test('MSYS2 resolves a toolchain from its own environment bin when installed', { skip: msys2 === undefined }, async t => {
   const result = await run(msys2, 'command -v gcc || true')
   const line = result.stdout.text.trim()
   const environmentDir = msys2.environmentRoot?.split('\\').pop()
-  if (line.length === 0 || environmentDir === undefined) return
+  if (line.length === 0 || environmentDir === undefined) {
+    t.skip('this MSYS2 installation has no gcc toolchain')
+    return
+  }
   // `/ucrt64/bin/gcc` inside the MSYS2 mount; the environment selected by the profile.
   assert.equal(line.startsWith(`/${environmentDir}/bin/`), true)
 })
@@ -79,8 +82,9 @@ test('MSYS2 resolves a toolchain from its own environment bin when installed', {
 test('a host-exported Windows PWD is removed so $PWD stays POSIX', { skip: git === undefined }, async () => {
   const inherited = { ...process.env, PWD: process.cwd() }
   const result = await run(git, 'printf "PWD=%s\\n" "$PWD"; pwd', 15000, inherited)
-  assert.equal(result.stdout.text.includes(`PWD=${expectedPwd}`), true)
-  assert.equal(result.stdout.text.includes(expectedPwd), true)
+  const lines = result.stdout.text.split(/\r?\n/)
+  assert.equal(lines[0], `PWD=${expectedPwd}`)
+  assert.equal(lines[1], expectedPwd)
 })
 
 test('ambient credentials and DSH_* facts are scrubbed from a real child environment', { skip: git === undefined }, async () => {

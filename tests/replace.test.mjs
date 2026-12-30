@@ -182,6 +182,25 @@ test('global bash is registered once with tool-owned guidance and disposes idemp
   assert.deepEqual(host.tools.released, ['register:bash'])
 })
 
+test('global bash follows a replaced ToolsService instance', () => {
+  const host = fakeHost()
+  const first = host.tools
+  const registration = registerGlobalBash({ host, settings: () => defaultSettings, cache: discoveryCache(validDiscovery) })
+  assert.equal(registration.ensure().installed, true)
+  assert.equal(first.registrations.length, 1)
+
+  const second = fakeTools()
+  const originalGet = host.get
+  host.get = name => name === 'tools' ? second : originalGet(name)
+  assert.equal(registration.ensure().installed, true)
+  assert.equal(first.released.includes('register:bash'), true)
+  assert.equal(second.registrations.length, 1)
+  assert.equal(registration.ensure().installed, true)
+  assert.equal(second.registrations.length, 1, 'the replacement service registration is reused')
+  registration.dispose()
+  assert.equal(second.released.includes('register:bash'), true)
+})
+
 test('the global tool schema updates when jobs/shell services appear or disappear', () => {
   const host = fakeHost({ services: { shell: undefined } })
   const registration = registerGlobalBash({ host, settings: () => defaultSettings, cache: discoveryCache(validDiscovery) })
@@ -575,7 +594,7 @@ test('preset switches re-sync the terminal policy in both directions', async () 
   // Chat-like preset: no pwsh/run_code. Old pwsh restriction+shadow release;
   // inherited global bash is denied so the preset keeps no terminal.
   agentTools.setVisible([])
-  host.emit('agent-preset/selected', 'switch-agent')
+  host.emit('agent-preset/selected', 'switch-agent', 'chat')
   assert.deepEqual(agentTools.restrictions.at(-1), { deny: ['bash'] })
   assert.equal(agentTools.released.includes('restrict'), true)
   assert.equal(prompt.released.includes('section:tool:pwsh'), true)
@@ -583,7 +602,7 @@ test('preset switches re-sync the terminal policy in both directions', async () 
 
   // Standard-like preset returns: bash deny releases and pwsh is hidden again.
   agentTools.setVisible(['pwsh'])
-  host.emit('agent-preset/selected', 'switch-agent')
+  host.emit('agent-preset/selected', 'switch-agent', 'standard')
   assert.deepEqual(agentTools.restrictions.at(-1), { deny: ['pwsh'] })
   assert.equal(prompt.sections.at(-1).name, 'tool:pwsh')
   assert.equal(agent.disposers.length, 2)

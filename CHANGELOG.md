@@ -3,6 +3,44 @@
 All notable changes to this project are documented here. One version per
 entry; the Git history is the evidence.
 
+## 0.5.1 — 2026-12-30
+
+### Full audit fixes, tests, and current DSH 0.4 screenshots
+
+- **Host filesystem safety**: for an absolute path whose literal parent exists
+  (for example `<workspace>\A\new.txt` with a real `A` directory), the adapter
+  now keeps that literal path even when `A:\new.txt` also exists; `resolve` and
+  `lstat` agree. This completes the 0.4.2 relative-path fix for absolute paths.
+- **Discovery and environment**: a drive-root install derives `D:\` instead of
+  drive-relative `D:`; automatic discovery only accepts roots with a real
+  Git/MSYS2/Cygwin marker and `where.exe` now searches PATH only; manual paths
+  remain supported. `composeEnv` also tombstones `MSYSTEM_PREFIX`,
+  `MSYSTEM_CARCH`, `MSYSTEM_CHOST`, `MSYSTEM_MINGW_TYPE`, `MINGW_PREFIX`,
+  `MINGW_CHOST`, and `MINGW_PACKAGE_PREFIX`; an unmapped POSIX session cwd is
+  rejected instead of silently becoming a current-drive path.
+- **Service/lifecycle correctness**: `registerGlobalBash` tracks the raw
+  Cordis `ToolsService` identity and re-registers when that service instance is
+  replaced. Agentless calls honor `ctx.shell.resolve`'s default `workdir`;
+  promoted presenters accept fractional millisecond timeouts; `stopJob` waits
+  with the call's resolved `timeoutMs`.
+- **Client correctness**: controls are disabled until the initial `/state`
+  completes; editing a draft invalidates in-flight or displayed Test results;
+  an unsaved-draft success notice survives a stale saved problem across
+  `/state` refreshes; config changes from another window trigger a refresh;
+  testing the auto effective path is reported as an unsaved draft.
+- **Regression suite**: 205 tests (up from 190), covering real Cordis
+  ToolsService re-registration, job order/cancel-detach, stale
+  `/validate`/`/discover`, real integration skip semantics, exact PWD lines,
+  stopped/startup-failure markers and the new client races. `selftest` 14/14.
+  `compatcheck` expands to 17 groups (adds `dsh-jobs-local`, slots renderer,
+  locale, React page seed, and `parent: exec.parent.token`) and reports
+  environment failures separately from contract drift.
+- **Documentation and screenshots**: synchronized AGENTS, README/README.zh,
+  DESIGN, SMOKE and docs index with DSH 0.4.0-rc.2; replaced the six 0.3.1
+  screenshots with fresh 824×800 captures from an isolated DSH 0.4.0-rc.2
+  profile (Chinese/English × light/dark/advanced), containing no account name,
+  phone number or workspace list.
+
 ## 0.5.0 — 2026-12-30
 
 ### DSH 0.4.0-rc.2 compatibility
@@ -21,9 +59,10 @@ entry; the Git history is the evidence.
 - Move the `sandboxPermissionsDescription` / `ESCALATION_SCHEMA_FIELDS` contract
   checks to `dsh-sandbox`, where DSH 0.4 now provides them.
 - Reviewed the installed DSH upgrade guides through `0.4.0-rc.2`; 190 tests
-  (including the new job-natural and PTC parent-token coverage), selftest 14/14
+  (including the new job detach and PTC parent-token coverage), selftest 14/14
   and `compatcheck --require` pass. The 0.5.0 tarball hot-reloaded in the
   upgraded DSH process and a live bash call succeeded.
+  See [docs/SMOKE.md](docs/SMOKE.md) for the DSH 0.4.0-rc.2 upgrade record.
 
 ## 0.4.2 — 2026-12-26
 

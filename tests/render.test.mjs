@@ -31,6 +31,18 @@ test('signal and timeout markers', () => {
   assert.equal(timedOut, '(no output)\n[timed out after 120000ms]\n[exit code: 1]')
 })
 
+test('a stopped marker precedes the terminal status and survives replay parsing', () => {
+  const text = renderResult({ ...base, exitCode: null, signal: null, stopped: 'tool call aborted' })
+  assert.equal(text, '(no output)\n[stopped: tool call aborted]\n[exit code: null]')
+  const parsed = parseExitStatus(text)
+  assert.equal(parsed.exitCode, null)
+  assert.equal(parsed.body, '(no output)\n[stopped: tool call aborted]')
+
+  const completed = renderResult({ ...base, stopped: 'stopped by job_kill' })
+  assert.equal(completed, '(no output)\n[stopped: stopped by job_kill]')
+  assert.equal(parseExitStatus(completed).exitCode, 0)
+})
+
 test('truncation carries the spill path', () => {
   const text = renderResult({
     ...base,
